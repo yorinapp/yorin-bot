@@ -12,7 +12,11 @@ export const color = {
 } as const;
 
 const asset = (name: string) => `https://raw.githubusercontent.com/yorinapp/yorin-bot/main/assets/${name}`;
-export const icon = asset('icon.png');
+/** The bot's own avatar (the Yorin moon), set on login; the repo copy is only a fallback. */
+export let icon = asset('icon.png');
+export function useAvatar(url: string) {
+  icon = url;
+}
 
 export const platforms = {
   ios: { label: 'iPhone & iPad', short: 'iOS', emoji: '📱', color: color.moon },

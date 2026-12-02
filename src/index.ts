@@ -7,7 +7,7 @@ import { definitions, onAutocomplete, onCommand, onModal } from './commands.ts';
 import { config } from './config.ts';
 import { label, latest, pick, repos, type App, type Release } from './releases.ts';
 import { kv } from './store.ts';
-import { bytes, card, color, linkRow, links, platforms, tidyNotes } from './ui.ts';
+import { bytes, card, color, linkRow, links, platforms, tidyNotes, useAvatar } from './ui.ts';
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
@@ -103,6 +103,7 @@ async function greetHelpPost(thread: { id: string; parent: ForumChannel | null; 
 
 client.once(Events.ClientReady, async (c) => {
   log(`Signed in as ${c.user.tag}`);
+  useAvatar(c.user.displayAvatarURL({ extension: 'png', size: 128 }));
   c.user.setPresence({ activities: [{ name: 'yorin.app · /latest', type: ActivityType.Watching }], status: 'online' });
   const guild = await c.guilds.fetch(config.guildId);
   await guild.channels.fetch();
