@@ -15,29 +15,29 @@ const log = (...args: unknown[]) => console.log(new Date().toISOString(), ...arg
 
 // ---------- release announcements ----------
 
-const appInfo: Record<App, { title: string; emoji: string; color: number }> = {
-  ios: { title: 'Yorin for iPhone & iPad', emoji: '📱', color: platforms.ios.color },
-  android: { title: 'Yorin for Android & TV', emoji: '🤖', color: platforms.android.color },
-  desktop: { title: 'Yorin for Mac, Windows & Linux', emoji: '💻', color: platforms.desktop.color },
+const appInfo: Record<App, { title: string; color: number }> = {
+  ios: { title: 'Yorin for iPhone & iPad', color: platforms.ios.color },
+  android: { title: 'Yorin for Android & TV', color: platforms.android.color },
+  desktop: { title: 'Yorin for Mac, Windows & Linux', color: platforms.desktop.color },
 };
 
 function releaseMessage(r: Release) {
   const info = appInfo[r.app];
   const files = pick(r);
-  const embed = card({ title: `${info.emoji} ${info.title} ${label(r)}`, url: r.url, color: info.color })
+  const embed = card({ title: `${info.title} ${label(r)}`, url: r.url, color: info.color })
     .setDescription(tidyNotes(r.notes) || '*Fixes and improvements.*')
     .addFields(
       { name: 'Version', value: `**${label(r)}**`, inline: true },
       { name: 'Released', value: `<t:${Math.floor(r.published.getTime() / 1000)}:R>`, inline: true },
       { name: 'Update', value: r.app === 'ios' ? 'In SideStore' : 'In the app, or below', inline: true },
     );
-  const buttons: { label: string; url: string; emoji?: string }[] = [{ label: 'Release notes', url: r.url, emoji: '📝' }];
+  const buttons: { label: string; url: string; emoji?: string }[] = [{ label: 'Release notes', url: r.url }];
   const add = (name: string, asset?: { url: string; size: number }, emoji?: string) =>
     asset && buttons.push({ label: `${name} · ${bytes(asset.size)}`, url: asset.url, emoji });
-  if (r.app === 'ios') add('Yorin.ipa', files.ipa, '📦');
-  if (r.app === 'android') add('Phone APK', files.apk64, '🤖'), add('TV APK', files.apk32, '📺');
-  if (r.app === 'desktop') add('Mac', files.macArm, '🍎'), add('Windows', files.windows, '🪟'), add('Linux', files.appImage, '🐧');
-  buttons.push({ label: 'All downloads', url: links.download, emoji: '⬇️' });
+  if (r.app === 'ios') add('Yorin.ipa', files.ipa);
+  if (r.app === 'android') add('Phone APK', files.apk64), add('TV APK', files.apk32);
+  if (r.app === 'desktop') add('Mac', files.macArm), add('Windows', files.windows), add('Linux', files.appImage);
+  buttons.push({ label: 'All downloads', url: links.download });
   return { embeds: [embed], components: [linkRow(buttons)] };
 }
 
@@ -71,7 +71,7 @@ async function checkReleases(guild: Guild) {
     if (news) {
       const sent = await news
         .send({
-          content: `${ping ?? ''} **${appInfo[release.app].title} ${label(release)} is out!** 🌙`,
+          content: `${ping ?? ''} **${appInfo[release.app].title} ${label(release)} is out.**`,
           ...message,
           allowedMentions: { roles: ping ? [ping.id] : [] },
         })
@@ -85,7 +85,7 @@ async function checkReleases(guild: Guild) {
 
 async function greetHelpPost(thread: { id: string; parent: ForumChannel | null; ownerId: string | null; send: Function }) {
   const embed = card({
-    title: '👋 Thanks for asking!',
+    title: 'Thanks for asking!',
     color: color.indigo,
     description: [
       'Someone will help soon. To make it quicker, add:',
@@ -93,10 +93,10 @@ async function greetHelpPost(thread: { id: string; parent: ForumChannel | null; 
       '› **App version** (Settings › About)',
       '› What you tried, and a **screenshot** if you can',
       '',
-      'Fixed? Type **/solved** to close the post. 💛',
+      'Fixed? Type **/solved** to close the post. ',
     ].join('\n'),
   });
-  await thread.send({ embeds: [embed], components: [linkRow([{ label: 'FAQ', url: links.faq, emoji: '❓' }])] });
+  await thread.send({ embeds: [embed], components: [linkRow([{ label: 'FAQ', url: links.faq }])] });
 }
 
 // ---------- wiring ----------
@@ -131,7 +131,7 @@ client.on(Events.InteractionCreate, async (i) => {
   } catch (e) {
     log('interaction', e);
     if (i.isRepliable()) {
-      const payload = { embeds: [card({ title: '😵 Something went wrong', description: 'Please try again in a moment.', color: color.red })], flags: MessageFlags.Ephemeral as const };
+      const payload = { embeds: [card({ title: 'Something went wrong', description: 'Please try again in a moment.', color: color.red })], flags: MessageFlags.Ephemeral as const };
       await (i.deferred || i.replied ? i.followUp(payload) : i.reply(payload)).catch(() => {});
     }
   }

@@ -19,10 +19,10 @@ export function useAvatar(url: string) {
 }
 
 export const platforms = {
-  ios: { label: 'iPhone & iPad', short: 'iOS', emoji: '📱', color: color.moon },
-  android: { label: 'Android', short: 'Android', emoji: '🤖', color: 0x3ddc84 },
-  tv: { label: 'Android TV', short: 'TV', emoji: '📺', color: 0x3ddc84 },
-  desktop: { label: 'Mac, Windows & Linux', short: 'Desktop', emoji: '💻', color: 0x24c8db },
+  ios: { label: 'iPhone & iPad', short: 'iOS', color: color.moon },
+  android: { label: 'Android', short: 'Android', color: 0x3ddc84 },
+  tv: { label: 'Android TV', short: 'TV', color: 0x3ddc84 },
+  desktop: { label: 'Mac, Windows & Linux', short: 'Desktop', color: 0x24c8db },
 } as const;
 export type PlatformKey = keyof typeof platforms;
 
@@ -69,12 +69,12 @@ export const steps = (lines: string[]) => lines.map((l, i) => `**${i + 1}.** ${l
 /** Makes GitHub release markdown look right inside an embed (headings become bold lines, long text is cut). */
 export function tidyNotes(markdown: string, max = 1800): string {
   const text = markdown
-    .replace(/\r/g, '')
+    .replace(/\r/g)
     .replace(/^#{1,6}\s*(.+)$/gm, '**$1**')
     .replace(/^\s*[-*]\s+/gm, '› ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return text.length > max ? `${text.slice(0, max).replace(/\s+\S*$/, '')}…` : text;
+  return text.length > max ? `${text.slice(0, max).replace(/\s+\S*$/)}…` : text;
 }
 
 export const bytes = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(0)} MB` : `${Math.max(1, Math.round(n / 1000))} KB`);

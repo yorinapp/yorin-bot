@@ -20,7 +20,7 @@ import { label, latest, pick, totalDownloads, type App, type Release } from './r
 import { tags } from './store.ts';
 import { bullets, bytes, card, color, linkRow, links, platforms, type PlatformKey } from './ui.ts';
 
-const platformChoices = (Object.keys(platforms) as PlatformKey[]).map((k) => ({ name: `${platforms[k].emoji} ${platforms[k].label}`, value: k }));
+const platformChoices = (Object.keys(platforms) as PlatformKey[]).map((k) => ({ name: `${platforms[k].label}`, value: k }));
 const forUser = (c: SlashCommandBuilder) => c.addUserOption((o) => o.setName('for').setDescription('Mention someone with the answer'));
 
 export const definitions = [
@@ -49,7 +49,7 @@ export const definitions = [
         .setName('platform')
         .setDescription('Which app?')
         .setRequired(true)
-        .addChoices({ name: '✨ Every platform', value: 'all' }, ...platformChoices),
+        .addChoices({ name: 'Every platform', value: 'all' }, ...platformChoices),
     ),
   new SlashCommandBuilder().setName('solved').setDescription('Mark this help post as solved and close it'),
   new SlashCommandBuilder().setName('status').setDescription('Is everything up? Website, accounts and downloads'),
@@ -96,12 +96,12 @@ const mention = (i: ChatInputCommandInteraction) => {
 async function latestCard(): Promise<{ embeds: ReturnType<typeof card>[]; components: ReturnType<typeof linkRow>[] }> {
   const apps: App[] = ['ios', 'android', 'desktop'];
   const results = await Promise.allSettled(apps.map((a) => latest(a)));
-  const embed = card({ title: '🌙 Latest Yorin', description: 'Every app updates itself. Here is what is out right now.', url: links.download });
+  const embed = card({ title: 'Latest Yorin', description: 'Every app updates itself. Here is what is out right now.', url: links.download });
   results.forEach((r, n) => {
     const app = apps[n]!;
     const p = app === 'desktop' ? platforms.desktop : platforms[app];
     embed.addFields({
-      name: `${p.emoji} ${app === 'android' ? 'Android & TV' : p.label}`,
+      name: `${app === 'android' ? 'Android & TV' : p.label}`,
       value:
         r.status === 'fulfilled'
           ? `**${label(r.value)}**\n<t:${Math.floor(r.value.published.getTime() / 1000)}:R>\n[Release notes](${r.value.url})`
@@ -113,10 +113,10 @@ async function latestCard(): Promise<{ embeds: ReturnType<typeof card>[]; compon
     embeds: [embed],
     components: [
       linkRow([
-        { label: 'Download', url: links.download, emoji: '⬇️' },
-        { label: 'iOS', url: 'https://github.com/yorinapp/yorin-ios/releases/latest', emoji: '📱' },
-        { label: 'Android', url: 'https://github.com/yorinapp/yorin-android/releases/latest', emoji: '🤖' },
-        { label: 'Desktop', url: 'https://github.com/yorinapp/yorin-desktop/releases/latest', emoji: '💻' },
+        { label: 'Download', url: links.download },
+        { label: 'iOS', url: 'https://github.com/yorinapp/yorin-ios/releases/latest' },
+        { label: 'Android', url: 'https://github.com/yorinapp/yorin-android/releases/latest' },
+        { label: 'Desktop', url: 'https://github.com/yorinapp/yorin-desktop/releases/latest' },
       ]),
     ],
   };
@@ -127,7 +127,7 @@ async function latestCard(): Promise<{ embeds: ReturnType<typeof card>[]; compon
 async function downloadCard(key: PlatformKey) {
   const p = platforms[key];
   const guide = install[key];
-  const embed = card({ title: `${p.emoji} ${guide.title}`, color: p.color, url: `${links.download}` })
+  const embed = card({ title: `${guide.title}`, color: p.color, url: `${links.download}` })
     .setDescription([guide.body, guide.extra].filter(Boolean).join('\n\n'))
     .addFields({ name: 'Needs', value: guide.needs, inline: true });
   const buttons: { label: string; url: string; emoji?: string }[] = [];
@@ -138,20 +138,20 @@ async function downloadCard(key: PlatformKey) {
     embed.addFields({ name: 'Latest', value: `**${label(release)}** · <t:${Math.floor(release.published.getTime() / 1000)}:R>`, inline: true });
     const add = (name: string, asset?: { url: string; size: number }, emoji?: string) =>
       asset && buttons.push({ label: `${name} · ${bytes(asset.size)}`, url: asset.url, emoji });
-    if (key === 'ios') add('Yorin.ipa', files.ipa, '📦');
-    if (key === 'android') add('64-bit APK', files.apk64, '⬇️'), add('32-bit APK', files.apk32);
-    if (key === 'tv') add('TV APK (32-bit)', files.apk32, '📺'), add('64-bit APK', files.apk64);
+    if (key === 'ios') add('Yorin.ipa', files.ipa);
+    if (key === 'android') add('64-bit APK', files.apk64), add('32-bit APK', files.apk32);
+    if (key === 'tv') add('TV APK (32-bit)', files.apk32), add('64-bit APK', files.apk64);
     if (key === 'desktop') {
-      add('Mac (Apple)', files.macArm, '🍎');
+      add('Mac (Apple)', files.macArm);
       add('Mac (Intel)', files.macIntel);
-      add('Windows', files.windows, '🪟');
-      add('AppImage', files.appImage, '🐧');
+      add('Windows', files.windows);
+      add('AppImage', files.appImage);
       add('.deb', files.deb);
     }
   } catch {
     embed.addFields({ name: 'Latest', value: '*GitHub is not answering, use the website*', inline: true });
   }
-  if (buttons.length < 5) buttons.push({ label: 'yorin.app/download', url: links.download, emoji: '🌐' });
+  if (buttons.length < 5) buttons.push({ label: 'yorin.app/download', url: links.download });
   return { embeds: [embed], components: [linkRow(buttons)] };
 }
 
@@ -171,7 +171,7 @@ const input = (id: string, label: string, style: TextInputStyle, opts: { require
 function bugModal(platform: string) {
   return new ModalBuilder()
     .setCustomId(`bug:${platform}`)
-    .setTitle(`🐞 Bug report · ${platforms[platform as PlatformKey].label}`)
+    .setTitle(`Bug report · ${platforms[platform as PlatformKey].label}`)
     .addComponents(
       input('title', 'Short title', TextInputStyle.Short, { placeholder: 'Reader jumps back a page after rotating', max: 90 }),
       input('version', 'App version', TextInputStyle.Short, { placeholder: 'Settings › About, e.g. 0.22.7 (69)', max: 40 }),
@@ -185,7 +185,7 @@ function ideaModal(platform: string) {
   const where = platform === 'all' ? 'every platform' : platforms[platform as PlatformKey].label;
   return new ModalBuilder()
     .setCustomId(`idea:${platform}`)
-    .setTitle(`✨ Feature idea · ${where}`)
+    .setTitle(`Feature idea · ${where}`)
     .addComponents(
       input('title', 'Short title', TextInputStyle.Short, { placeholder: 'Download a whole season at once', max: 90 }),
       input('idea', 'What would you like?', TextInputStyle.Paragraph),
@@ -209,9 +209,9 @@ export async function onModal(i: ModalSubmitInteraction) {
   const tagName = p ? (platform === 'tv' ? 'Android TV' : platform === 'desktop' ? 'Desktop' : p.short) : null;
 
   if (kind === 'bug') {
-    const embed = card({ title: `🐞 ${field('title')}`, color: color.red })
+    const embed = card({ title: `${field('title')}`, color: color.red })
       .addFields(
-        { name: 'Platform', value: `${p!.emoji} ${p!.label}`, inline: true },
+        { name: 'Platform', value: `${p!.label}`, inline: true },
         { name: 'Version', value: `\`${field('version')}\``, inline: true },
         { name: 'Device', value: field('device') || '—', inline: true },
         { name: 'Steps to reproduce', value: field('steps') },
@@ -224,14 +224,14 @@ export async function onModal(i: ModalSubmitInteraction) {
       allowedMentions: { users: [] },
     });
     await thread.members.add(i.user.id).catch(() => {});
-    await i.editReply({ embeds: [card({ title: '✅ Bug filed', description: `Thanks! Your report is here: ${thread}\nAdd screenshots or a screen recording in the post.`, color: color.green })] });
+    await i.editReply({ embeds: [card({ title: 'Bug filed', description: `Thanks! Your report is here: ${thread}\nAdd screenshots or a screen recording in the post.`, color: color.green })] });
     return;
   }
 
   if (kind === 'idea') {
-    const embed = card({ title: `✨ ${field('title')}`, color: color.indigo, description: field('idea') })
-      .addFields({ name: 'Platform', value: p ? `${p.emoji} ${p.label}` : '✨ Every platform', inline: true })
-      .setFooter({ text: `Suggested by ${i.user.username} · vote with 👍` });
+    const embed = card({ title: `${field('title')}`, color: color.indigo, description: field('idea') })
+      .addFields({ name: 'Platform', value: p ? `${p.label}` : 'Every platform', inline: true })
+      .setFooter({ text: `Suggested by ${i.user.username} · vote with ` });
     if (field('why')) embed.addFields({ name: 'Why it matters', value: field('why') });
     const thread = await forumPost(i.guild, config.names.ideas, tagName ? [tagName] : [], field('title'), {
       content: `Suggested by ${i.user}`,
@@ -239,7 +239,7 @@ export async function onModal(i: ModalSubmitInteraction) {
       allowedMentions: { users: [] },
     });
     await thread.members.add(i.user.id).catch(() => {});
-    await i.editReply({ embeds: [card({ title: '💡 Idea posted', description: `Thanks! Others can vote on it here: ${thread}`, color: color.green })] });
+    await i.editReply({ embeds: [card({ title: 'Idea posted', description: `Thanks! Others can vote on it here: ${thread}`, color: color.green })] });
     return;
   }
 
@@ -247,7 +247,7 @@ export async function onModal(i: ModalSubmitInteraction) {
     if (!isStaff(i)) return void i.editReply('Only staff can edit tags.');
     const name = platform;
     tags.put(name, field('content'), i.user.username);
-    await i.editReply({ embeds: [card({ title: `🏷️ Saved /tag ${name}`, description: field('content'), color: color.green })] });
+    await i.editReply({ embeds: [card({ title: `Saved /tag ${name}`, description: field('content'), color: color.green })] });
   }
 }
 
@@ -282,8 +282,8 @@ export async function onCommand(i: ChatInputCommandInteraction) {
       if (!faq) return void (await i.reply({ content: 'No answer for that yet. Try **/tag list** or ask in the help forum.', flags: MessageFlags.Ephemeral }));
       return void (await i.reply({
         ...mention(i),
-        embeds: [card({ title: `${faq.emoji} ${faq.title}`, description: faq.answer })],
-        components: [linkRow([{ label: 'More answers', url: links.faq, emoji: '❓' }])],
+        embeds: [card({ title: `${faq.title}`, description: faq.answer })],
+        components: [linkRow([{ label: 'More answers', url: links.faq }])],
       }));
     }
     case 'bug':
@@ -299,7 +299,7 @@ export async function onCommand(i: ChatInputCommandInteraction) {
         return void (await i.reply({ content: 'Only the person who asked (or staff) can mark this solved.', flags: MessageFlags.Ephemeral }));
       }
       const solved = ch.parent.availableTags.find((t) => t.name === config.names.solvedTag);
-      await i.reply({ embeds: [card({ title: '✅ Solved', description: `Marked solved by ${i.user}. Glad it worked out!\nThe post is now closed; open a new one any time.`, color: color.green })] });
+      await i.reply({ embeds: [card({ title: 'Solved', description: `Marked solved by ${i.user}. Glad it worked out!\nThe post is now closed; open a new one any time.`, color: color.green })] });
       if (solved) await ch.setAppliedTags([...new Set([...ch.appliedTags, solved.id])]).catch(() => {});
       return void (await ch.setArchived(true, 'Solved').catch(() => {}));
     }
@@ -311,12 +311,12 @@ export async function onCommand(i: ChatInputCommandInteraction) {
         probe('https://api.github.com/repos/yorinapp/yorin-ios/releases/latest', { headers: { 'User-Agent': 'yorin-bot' } }),
       ]);
       const line = (name: string, r: { ok: boolean; ms: number; code: number }) =>
-        `${r.ok ? '🟢' : '🔴'} **${name}** · ${r.ok ? `${r.ms} ms` : r.code ? `HTTP ${r.code}` : 'no answer'}`;
+        `\`${r.ok ? 'UP  ' : 'DOWN'}\` **${name}** · ${r.ok ? `${r.ms} ms` : r.code ? `HTTP ${r.code}` : 'no answer'}`;
       const allOk = site.ok && auth.ok && gh.ok;
       return void (await i.editReply({
         embeds: [
           card({
-            title: allOk ? '🟢 Everything is up' : '🟠 Something is off',
+            title: allOk ? 'Everything is up' : 'Something is off',
             color: allOk ? color.green : color.amber,
             description: [line('Website', site), line('Yorin accounts (sync, sign-in)', auth), line('Downloads and updates', gh)].join('\n'),
           }),
@@ -333,29 +333,29 @@ export async function onCommand(i: ChatInputCommandInteraction) {
               '**Manga, manhwa, anime, movies and TV in one free app.**',
               '',
               bullets([
-                '📱 iPhone & iPad · 🤖 Android · 📺 Android TV · 💻 Mac, Windows & Linux',
-                '🔄 Optional account: backup, sync and QR sign-in',
-                '👥 Friends and recommendations',
-                '🌙 Open source, no ads',
+                'iPhone & iPad · Android · Android TV · Mac, Windows & Linux',
+                'Optional account: backup, sync and QR sign-in',
+                'Friends and recommendations',
+                'Open source, no ads',
               ]),
             ].join('\n'),
           }).setImage('https://raw.githubusercontent.com/yorinapp/yorin-bot/main/assets/banner.png'),
         ],
         components: [
           linkRow([
-            { label: 'yorin.app', url: links.site, emoji: '🌐' },
-            { label: 'Download', url: links.download, emoji: '⬇️' },
-            { label: 'GitHub', url: links.github, emoji: '⭐' },
+            { label: 'yorin.app', url: links.site },
+            { label: 'Download', url: links.download },
+            { label: 'GitHub', url: links.github },
           ]),
         ],
       }));
     case 'stats': {
       await i.deferReply({ flags: MessageFlags.Ephemeral });
-      const embed = card({ title: '📊 Yorin in numbers', color: color.indigo });
+      const embed = card({ title: 'Yorin in numbers', color: color.indigo });
       const downloads = await Promise.allSettled((['ios', 'android', 'desktop'] as App[]).map(totalDownloads));
       const fmt = (n: number) => n.toLocaleString('en');
       embed.addFields(
-        ...(['📱 iOS', '🤖 Android', '💻 Desktop'] as const).map((name, n) => ({
+        ...(['iOS', 'Android', 'Desktop'] as const).map((name, n) => ({
           name: `${name} downloads`,
           value: downloads[n]!.status === 'fulfilled' ? `**${fmt((downloads[n] as PromiseFulfilledResult<number>).value)}**` : '—',
           inline: true,
@@ -368,12 +368,12 @@ export async function onCommand(i: ChatInputCommandInteraction) {
         const row = res?.ok ? ((await res.json()) as Record<string, number>[])[0] : undefined;
         if (row) {
           embed.addFields(
-            { name: '👤 Accounts', value: `**${fmt(row.users ?? 0)}** · +${fmt(row.new_7d ?? 0)} this week`, inline: true },
-            { name: '🔥 Active', value: `**${fmt(row.active_1d ?? 0)}** today · ${fmt(row.active_30d ?? 0)} this month`, inline: true },
-            { name: '📟 Devices', value: `**${fmt(row.devices ?? 0)}**`, inline: true },
-            { name: '📚 Library', value: `**${fmt(row.library_items ?? 0)}** titles`, inline: true },
-            { name: '🧭 Progress', value: `**${fmt(row.progress_rows ?? 0)}** rows`, inline: true },
-            { name: '🤝 Friends', value: `**${fmt(row.friendships ?? 0)}** · ${fmt(row.recommendations ?? 0)} recs`, inline: true },
+            { name: 'Accounts', value: `**${fmt(row.users ?? 0)}** · +${fmt(row.new_7d ?? 0)} this week`, inline: true },
+            { name: 'Active', value: `**${fmt(row.active_1d ?? 0)}** today · ${fmt(row.active_30d ?? 0)} this month`, inline: true },
+            { name: 'Devices', value: `**${fmt(row.devices ?? 0)}**`, inline: true },
+            { name: 'Library', value: `**${fmt(row.library_items ?? 0)}** titles`, inline: true },
+            { name: 'Progress', value: `**${fmt(row.progress_rows ?? 0)}** rows`, inline: true },
+            { name: 'Friends', value: `**${fmt(row.friendships ?? 0)}** · ${fmt(row.recommendations ?? 0)} recs`, inline: true },
           );
         } else embed.setDescription('*Account numbers unavailable right now.*');
       } else embed.setDescription('*Set `SUPABASE_SERVICE_ROLE_KEY` to see account numbers.*');
@@ -389,24 +389,24 @@ async function onTag(i: ChatInputCommandInteraction) {
   if (sub === 'list') {
     const all = tags.list();
     const description = all.length ? all.map((t) => `\`${t.name}\` · ${t.uses} uses`).join('\n') : '*No tags yet. Staff can add one with /tag set.*';
-    return void (await i.reply({ embeds: [card({ title: '🏷️ Tags', description })], flags: MessageFlags.Ephemeral }));
+    return void (await i.reply({ embeds: [card({ title: 'Tags', description })], flags: MessageFlags.Ephemeral }));
   }
   const name = i.options.getString('name', true).toLowerCase().replace(/[^a-z0-9-]/g, '-');
   if (sub === 'show') {
     const tag = tags.get(name);
     if (!tag) return void (await i.reply({ content: `No tag called \`${name}\`. See **/tag list**.`, flags: MessageFlags.Ephemeral }));
     tags.used(name);
-    return void (await i.reply({ ...mention(i), embeds: [card({ title: `🏷️ ${tag.name}`, description: tag.content })] }));
+    return void (await i.reply({ ...mention(i), embeds: [card({ title: `${tag.name}`, description: tag.content })] }));
   }
   if (!isStaff(i)) return void (await i.reply({ content: 'Only staff can change tags.', flags: MessageFlags.Ephemeral }));
   if (sub === 'delete') {
-    return void (await i.reply({ content: tags.remove(name) ? `🗑️ Deleted \`${name}\`.` : `No tag called \`${name}\`.`, flags: MessageFlags.Ephemeral }));
+    return void (await i.reply({ content: tags.remove(name) ? `Deleted \`${name}\`.` : `No tag called \`${name}\`.`, flags: MessageFlags.Ephemeral }));
   }
   if (sub === 'set') {
     const current = tags.get(name);
     const modal = new ModalBuilder()
       .setCustomId(`tag:${name}`)
-      .setTitle(`🏷️ /tag ${name}`)
+      .setTitle(`/tag ${name}`)
       .addComponents(
         new ActionRowBuilder<TextInputBuilder>().addComponents(
           new TextInputBuilder()
@@ -428,7 +428,7 @@ export async function onAutocomplete(i: AutocompleteInteraction) {
       faqs
         .filter((f) => !focused || f.title.toLowerCase().includes(focused) || f.key.includes(focused))
         .slice(0, 25)
-        .map((f) => ({ name: `${f.emoji} ${f.title}`, value: f.key })),
+        .map((f) => ({ name: `${f.title}`, value: f.key })),
     ));
   }
   if (i.commandName === 'tag') return void (await i.respond(tags.search(focused).map((t) => ({ name: t.name, value: t.name }))));

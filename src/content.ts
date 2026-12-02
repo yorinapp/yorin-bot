@@ -1,19 +1,17 @@
 /** Built-in answers. Staff add more without a deploy with /tag. */
 import { bullets, links, steps } from './ui.ts';
 
-export type Faq = { key: string; title: string; emoji: string; answer: string };
+export type Faq = { key: string; title: string; answer: string };
 
 export const faqs: Faq[] = [
   {
     key: 'free',
     title: 'Is Yorin free?',
-    emoji: '💸',
     answer: 'Yes. No ads, no paywalls, no account needed. Yorin is open source under Apache-2.0.',
   },
   {
     key: 'sources',
     title: 'Where are the sources?',
-    emoji: '🧩',
     answer: [
       'Yorin ships with **no sources**, like Mihon. You add extension repositories yourself in Browse › Extensions.',
       '',
@@ -23,7 +21,6 @@ export const faqs: Faq[] = [
   {
     key: 'account',
     title: 'Do I need an account?',
-    emoji: '🔄',
     answer: [
       'No. The **Yorin account** is optional and only used for:',
       bullets(['backing up your library', 'syncing progress between phone, TV and desktop', 'friends and recommendations']),
@@ -34,13 +31,11 @@ export const faqs: Faq[] = [
   {
     key: 'import',
     title: 'Can I bring my library from Mihon or Tachiyomi?',
-    emoji: '📦',
     answer: 'Yes. Make a backup in Mihon, Tachiyomi, TachiyomiJ2K or Aniyomi, then restore it in **Settings › Backup** in Yorin.',
   },
   {
     key: 'loading',
     title: "A title or episode won't load",
-    emoji: '🛠️',
     answer: steps([
       'Pull down to refresh, or try another server or source.',
       'Update Yorin and your extensions.',
@@ -50,7 +45,6 @@ export const faqs: Faq[] = [
   {
     key: 'reinstall',
     title: 'Why do I have to reinstall?',
-    emoji: '♻️',
     answer: [
       'In December 2026 the apps got their final Yorin IDs (`app.yorin…`). Phones and TVs treat that as a new app, so:',
       steps([
@@ -63,13 +57,11 @@ export const faqs: Faq[] = [
   {
     key: 'bugs',
     title: 'How do I report a bug?',
-    emoji: '🐞',
     answer: 'Use **/bug**: it opens a short form and files a tidy post in the bug-reports forum for you.',
   },
   {
     key: 'opensource',
     title: 'Is Yorin open source?',
-    emoji: '🌙',
     answer: `Yes: every app lives at **[yorinapp/yorin](${links.github})**. Contributions are welcome; see CONTRIBUTING.md.`,
   },
 ];
