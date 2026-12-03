@@ -19,6 +19,7 @@ import { faqs, install, repositories, sourcesHub } from './content.ts';
 import { label, latest, pick, totalDownloads, type App, type Release } from './releases.ts';
 import { tags } from './store.ts';
 import { award } from './community.ts';
+import { checkServices, statusLine } from './monitor.ts';
 import { bullets, bytes, card, color, linkRow, links, platforms, type PlatformKey } from './ui.ts';
 
 const platformChoices = (Object.keys(platforms) as PlatformKey[]).map((k) => ({ name: `${platforms[k].label}`, value: k }));
@@ -259,18 +260,6 @@ export async function onModal(i: ModalSubmitInteraction) {
   }
 }
 
-// ---------- /status ----------
-
-async function probe(url: string, init?: RequestInit) {
-  const start = performance.now();
-  try {
-    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(8000) });
-    return { ok: res.ok, ms: Math.round(performance.now() - start), code: res.status };
-  } catch {
-    return { ok: false, ms: Math.round(performance.now() - start), code: 0 };
-  }
-}
-
 // ---------- dispatcher ----------
 
 export async function onCommand(i: ChatInputCommandInteraction) {
@@ -328,20 +317,14 @@ export async function onCommand(i: ChatInputCommandInteraction) {
     }
     case 'status': {
       await i.deferReply();
-      const [site, auth, gh] = await Promise.all([
-        probe(links.site),
-        probe(`${config.supabase.url}/auth/v1/health`, { headers: { apikey: config.supabase.publishableKey } }),
-        probe('https://api.github.com/repos/yorinapp/yorin-ios/releases/latest', { headers: { 'User-Agent': 'yorin-bot' } }),
-      ]);
-      const line = (name: string, r: { ok: boolean; ms: number; code: number }) =>
-        `\`${r.ok ? 'UP  ' : 'DOWN'}\` **${name}** · ${r.ok ? `${r.ms} ms` : r.code ? `HTTP ${r.code}` : 'no answer'}`;
-      const allOk = site.ok && auth.ok && gh.ok;
+      const services = await checkServices();
+      const allOk = services.every((s) => s.result.ok);
       return void (await i.editReply({
         embeds: [
           card({
             title: allOk ? 'Everything is up' : 'Something is off',
             color: allOk ? color.green : color.amber,
-            description: [line('Website', site), line('Yorin accounts (sync, sign-in)', auth), line('Downloads and updates', gh)].join('\n'),
+            description: services.map((s) => statusLine(s.name, s.result)).join('\n'),
           }),
         ],
       }));
