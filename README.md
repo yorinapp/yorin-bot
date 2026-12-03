@@ -20,6 +20,7 @@ saved answers, all in Yorin's colours.
 | --- | --- |
 | `/latest` | Newest version of every app, with release dates and links |
 | `/download <platform>` | Install steps for iPhone, Android, Android TV or desktop, with direct download buttons and file sizes |
+| `/sources` | Community repository URLs (manga, anime, Aidoku, APK) with where to paste them |
 | `/faq <topic>` | Common answers (autocomplete), optionally mentioning someone |
 | `/bug <platform>` | A short form that files a tidy, tagged post in **#bug-reports** |
 | `/suggest <platform>` | A short form that files an idea in **#feature-requests** |

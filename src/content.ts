@@ -13,9 +13,14 @@ export const faqs: Faq[] = [
     key: 'sources',
     title: 'Where are the sources?',
     answer: [
-      'Yorin ships with **no sources**, like Mihon. You add extension repositories yourself in Browse › Extensions.',
+      'Yorin ships with **no sources**, like Mihon. Sources come from extension repositories that their communities maintain.',
       '',
-      '> We don\'t share or link repos or sites here. Please don\'t ask for them (rule 2).',
+      'Use **/sources** for the list of repository URLs, then paste one into the app:',
+      '› **iOS:** Browse › Sources › Add a repository',
+      '› **Android:** Extensions › ⋮ › Source repositories',
+      '› **Desktop:** Sources › Repos',
+      '',
+      '> Share repository lists only, never links to manga or anime sites (rule 2).',
     ].join('\n'),
   },
   {
@@ -65,6 +70,16 @@ export const faqs: Faq[] = [
     answer: `Yes: every app lives at **[yorinapp/yorin](${links.github})**. Contributions are welcome; see CONTRIBUTING.md.`,
   },
 ];
+
+/** Community-maintained repository list (kept outside Yorin on purpose). */
+export const sourcesHub = 'https://github.com/harold0011/ext-index#repository-urls';
+
+export const repositories = [
+  { name: 'Manga (JS)', format: 'iOS, Android, desktop', url: 'https://raw.githubusercontent.com/harold0011/ext-index/repo/index.json' },
+  { name: 'Anime (media)', format: 'iOS, Android, desktop', url: 'https://raw.githubusercontent.com/harold0011/ext-index/repo/media.json' },
+  { name: 'Aidoku community sources', format: 'iOS (Aidoku source list)', url: 'https://aidoku-community.github.io/sources/index.min.json' },
+  { name: 'Keiyoushi extensions', format: 'Android (APK repo)', url: 'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json' },
+] as const;
 
 export const install = {
   ios: {
