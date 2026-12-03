@@ -20,6 +20,7 @@ import { label, latest, pick, totalDownloads, type App, type Release } from './r
 import { tags } from './store.ts';
 import { award } from './community.ts';
 import { checkServices, statusLine } from './monitor.ts';
+import { onCloseCommand } from './helpdesk.ts';
 import { bullets, bytes, card, color, linkRow, links, platforms, type PlatformKey } from './ui.ts';
 
 const platformChoices = (Object.keys(platforms) as PlatformKey[]).map((k) => ({ name: `${platforms[k].label}`, value: k }));
@@ -55,6 +56,7 @@ export const definitions = [
     ),
   forUser(new SlashCommandBuilder().setName('sources').setDescription('Community repository URLs to paste into the app')),
   new SlashCommandBuilder().setName('solved').setDescription('Mark this help post as solved and close it'),
+  new SlashCommandBuilder().setName('close').setDescription('Close this ticket or candidate chat'),
   new SlashCommandBuilder().setName('status').setDescription('Is everything up? Website, accounts and downloads'),
   new SlashCommandBuilder().setName('about').setDescription('What Yorin is, in one card'),
   new SlashCommandBuilder()
@@ -315,6 +317,8 @@ export async function onCommand(i: ChatInputCommandInteraction) {
       if (solved) await ch.setAppliedTags([...new Set([...ch.appliedTags, solved.id])]).catch(() => {});
       return void (await ch.setArchived(true, 'Solved').catch(() => {}));
     }
+    case 'close':
+      return void (await onCloseCommand(i));
     case 'status': {
       await i.deferReply();
       const services = await checkServices();
