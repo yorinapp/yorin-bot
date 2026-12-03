@@ -9,9 +9,12 @@ import {
   type Guild,
   type GuildMember,
   type Message,
+  type MessageCreateOptions,
+  type MessageEditOptions,
   type TextChannel,
 } from 'discord.js';
 import { config } from './config.ts';
+import { sourcesMessage } from './sources.ts';
 import { kv } from './store.ts';
 import { bullets, card, color, links } from './ui.ts';
 
@@ -132,19 +135,21 @@ const forumGuides: Record<string, { title: string; lines: string[] }> = {
   },
 };
 
-async function upsertIntro(channel: TextChannel, title: string, lines: string[]) {
+async function upsertPinned(channel: TextChannel, payload: Pick<MessageCreateOptions, 'embeds' | 'components'>) {
   const key = `intro:${channel.id}`;
-  const payload = { embeds: [card({ title, description: lines.join('\n') })] };
   const known = kv.get(key);
   const existing = known ? await channel.messages.fetch(known).catch(() => null) : null;
   if (existing) {
-    await existing.edit(payload);
+    await existing.edit(payload as MessageEditOptions);
     return;
   }
   const sent = await channel.send({ ...payload, allowedMentions: { parse: [] } });
   kv.set(key, sent.id);
   await sent.pin().catch(() => {});
 }
+
+const upsertIntro = (channel: TextChannel, title: string, lines: string[]) =>
+  upsertPinned(channel, { embeds: [card({ title, description: lines.join('\n') })] });
 
 async function upsertForumGuide(forum: ForumChannel, title: string, lines: string[]) {
   const key = `guide:${forum.id}`;
@@ -171,6 +176,8 @@ export async function syncIntros(guild: Guild) {
     const forum = guild.channels.cache.find((c) => c.name === name && c.type === ChannelType.GuildForum) as ForumChannel | undefined;
     if (forum) await upsertForumGuide(forum, guide.title, guide.lines).catch((e) => console.log('guide', name, e.message));
   }
+  const sources = guild.channels.cache.find((c) => c.name === 'sources' && c.type === ChannelType.GuildText) as TextChannel | undefined;
+  if (sources) await upsertPinned(sources, sourcesMessage()).catch((e) => console.log('sources', e.message));
 }
 
 // ---------- achievements ----------

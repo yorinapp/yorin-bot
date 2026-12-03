@@ -1,0 +1,420 @@
+/**
+ * Moderation with appeals. /warn, /timeout, /kick and /ban DM the member first (a banned member shares no server
+ * with the bot afterwards, so the DM has to go out before the ban), log a numbered case in #mod-log, and bans and
+ * timeouts carry an Appeal button. Appeals land in the staff-only #appeals channel with Accept and Deny.
+ */
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  MessageFlags,
+  ModalBuilder,
+  PermissionFlagsBits,
+  SlashCommandBuilder,
+  TextInputBuilder,
+  TextInputStyle,
+  type ButtonInteraction,
+  type ChatInputCommandInteraction,
+  type Guild,
+  type GuildMember,
+  type ModalSubmitInteraction,
+  type TextChannel,
+  type User,
+} from 'discord.js';
+import { config } from './config.ts';
+import { kv } from './store.ts';
+import { card, color } from './ui.ts';
+
+const INVITE = 'https://discord.gg/T8rUAeHfu2';
+const STAFF_ROLES = ['Admin', 'Moderator'];
+/** After a denied appeal, the member may appeal the same case again after this long. */
+const REAPPEAL_MS = 30 * 24 * 60 * 60_000;
+
+type Kind = 'warn' | 'timeout' | 'kick' | 'ban' | 'unban' | 'untimeout';
+type Case = { id: number; kind: Kind; userId: string; userTag: string; modId: string; reason: string; at: number; until?: number };
+type Appeal = { status: 'pending' | 'accepted' | 'denied'; at: number };
+
+const durations: Record<string, { label: string; ms: number }> = {
+  '10m': { label: '10 minutes', ms: 10 * 60_000 },
+  '1h': { label: '1 hour', ms: 60 * 60_000 },
+  '6h': { label: '6 hours', ms: 6 * 60 * 60_000 },
+  '1d': { label: '1 day', ms: 24 * 60 * 60_000 },
+  '3d': { label: '3 days', ms: 3 * 24 * 60 * 60_000 },
+  '7d': { label: '7 days', ms: 7 * 24 * 60 * 60_000 },
+  '28d': { label: '28 days', ms: 28 * 24 * 60 * 60_000 },
+};
+const purge: Record<string, number> = { none: 0, '1h': 3600, '1d': 86_400, '7d': 604_800 };
+
+const reason = (o: SlashCommandBuilder) =>
+  o.addStringOption((s) => s.setName('reason').setDescription('Shown to the member and in the log').setRequired(true).setMaxLength(500));
+
+export const modDefinitions = [
+  reason(
+    new SlashCommandBuilder()
+      .setName('warn')
+      .setDescription('Warn a member (DM and a logged case)')
+      .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+      .addUserOption((o) => o.setName('member').setDescription('Who').setRequired(true)) as SlashCommandBuilder,
+  ),
+  reason(
+    new SlashCommandBuilder()
+      .setName('timeout')
+      .setDescription('Mute a member for a while (they can appeal)')
+      .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+      .addUserOption((o) => o.setName('member').setDescription('Who').setRequired(true))
+      .addStringOption((o) =>
+        o
+          .setName('duration')
+          .setDescription('How long')
+          .setRequired(true)
+          .addChoices(...Object.entries(durations).map(([value, d]) => ({ name: d.label, value }))),
+      ) as SlashCommandBuilder,
+  ),
+  reason(
+    new SlashCommandBuilder()
+      .setName('kick')
+      .setDescription('Remove a member (they can rejoin)')
+      .setDefaultMemberPermissions(PermissionFlagsBits.KickMembers)
+      .addUserOption((o) => o.setName('member').setDescription('Who').setRequired(true)) as SlashCommandBuilder,
+  ),
+  reason(
+    new SlashCommandBuilder()
+      .setName('ban')
+      .setDescription('Ban a member (they get a DM with an Appeal button)')
+      .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
+      .addUserOption((o) => o.setName('member').setDescription('Who').setRequired(true)) as SlashCommandBuilder,
+  ).addStringOption((o) =>
+    o
+      .setName('delete_messages')
+      .setDescription('Also delete their recent messages')
+      .addChoices({ name: 'Keep messages', value: 'none' }, { name: 'Last hour', value: '1h' }, { name: 'Last day', value: '1d' }, { name: 'Last 7 days', value: '7d' }),
+  ),
+  reason(
+    new SlashCommandBuilder()
+      .setName('unban')
+      .setDescription('Lift a ban')
+      .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
+      .addUserOption((o) => o.setName('user').setDescription('Who (paste their user ID if they are not listed)').setRequired(true)) as SlashCommandBuilder,
+  ),
+  new SlashCommandBuilder()
+    .setName('cases')
+    .setDescription("A member's moderation history")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+    .addUserOption((o) => o.setName('user').setDescription('Who').setRequired(true)),
+];
+export const isModCommand = (name: string) => modDefinitions.some((d) => d.name === name);
+
+// ---------- storage ----------
+
+function cases(userId: string): Case[] {
+  return JSON.parse(kv.get(`mod:cases:${userId}`) || '[]');
+}
+function findCase(id: number): Case | undefined {
+  const userId = kv.get(`mod:case:${id}`);
+  return userId ? cases(userId).find((c) => c.id === id) : undefined;
+}
+function addCase(c: Omit<Case, 'id' | 'at'>): Case {
+  const id = Number(kv.get('mod:case-count') ?? '0') + 1;
+  kv.set('mod:case-count', String(id));
+  const full = { ...c, id, at: Date.now() };
+  kv.set(`mod:cases:${c.userId}`, JSON.stringify([...cases(c.userId), full]));
+  kv.set(`mod:case:${id}`, c.userId);
+  return full;
+}
+const appeal = (caseId: number): Appeal | undefined => JSON.parse(kv.get(`mod:appeal:${caseId}`) || 'null') ?? undefined;
+const setAppeal = (caseId: number, status: Appeal['status']) => kv.set(`mod:appeal:${caseId}`, JSON.stringify({ status, at: Date.now() }));
+
+// ---------- helpers ----------
+
+const isStaff = (m: GuildMember) => m.id === m.guild.ownerId || m.roles.cache.some((r) => STAFF_ROLES.includes(r.name));
+const channel = (guild: Guild, name: string) => guild.channels.cache.find((c) => c.name === name) as TextChannel | undefined;
+const row = (...b: ButtonBuilder[]) => new ActionRowBuilder<ButtonBuilder>().addComponents(b);
+const ts = (ms: number, style = 'R') => `<t:${Math.floor(ms / 1000)}:${style}>`;
+
+const titles: Record<Kind, string> = {
+  warn: 'Warning',
+  timeout: 'Timeout',
+  kick: 'Kick',
+  ban: 'Ban',
+  unban: 'Unban',
+  untimeout: 'Timeout lifted',
+};
+const tones: Record<Kind, number> = { warn: color.amber, timeout: color.amber, kick: color.red, ban: color.red, unban: color.green, untimeout: color.green };
+
+async function log(guild: Guild, c: Case, extra: { name: string; value: string; inline?: boolean }[] = []) {
+  const embed = card({ title: `Case ${c.id} · ${titles[c.kind]}`, color: tones[c.kind] }).addFields(
+    { name: 'Member', value: `<@${c.userId}> (${c.userTag})`, inline: true },
+    { name: 'By', value: `<@${c.modId}>`, inline: true },
+    ...(c.until ? [{ name: 'Until', value: ts(c.until, 'f'), inline: true }] : []),
+    { name: 'Reason', value: c.reason },
+    ...extra,
+  );
+  await channel(guild, config.names.modLog)?.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
+}
+
+/** The DM a member gets. Bans and timeouts carry the Appeal button. */
+function notice(c: Case, guildName: string) {
+  const what: Record<string, string> = {
+    warn: `You received a warning in **${guildName}**.`,
+    timeout: `You were timed out in **${guildName}** until ${ts(c.until!, 'f')}. You can read but not post until then.`,
+    kick: `You were removed from **${guildName}**. You can rejoin any time: ${INVITE}`,
+    ban: `You were banned from **${guildName}**.`,
+  };
+  const appealable = c.kind === 'ban' || c.kind === 'timeout';
+  const embed = card({ title: `${titles[c.kind]} · ${guildName}`, description: what[c.kind], color: tones[c.kind] }).addFields(
+    { name: 'Reason', value: c.reason },
+    {
+      name: appealable ? 'Think this was a mistake?' : 'Questions?',
+      value: appealable
+        ? 'Press **Appeal** below and tell us why. A staff member will look at it. You can appeal once per case.'
+        : 'Please re-read the rules in #rules. You can open a ticket in the help desk to talk to staff.',
+    },
+  );
+  embed.setFooter({ text: `Case ${c.id}` });
+  return {
+    embeds: [embed],
+    components: appealable ? [row(new ButtonBuilder().setCustomId(`appeal:open:${c.id}`).setLabel('Appeal').setStyle(ButtonStyle.Primary))] : [],
+  };
+}
+
+async function dm(user: User, payload: ReturnType<typeof notice> | { embeds: ReturnType<typeof card>[] }) {
+  return user.send(payload).then(
+    () => true,
+    () => false,
+  );
+}
+
+// ---------- commands ----------
+
+export async function onModCommand(i: ChatInputCommandInteraction) {
+  if (!i.inCachedGuild()) return;
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  const why = i.options.getString('reason') ?? '';
+  const done = (title: string, description: string, tone: number = color.green) => i.editReply({ embeds: [card({ title, description, color: tone })] });
+
+  if (i.commandName === 'cases') {
+    const user = i.options.getUser('user', true);
+    const list = cases(user.id);
+    if (!list.length) return void (await done(`No cases for ${user.username}`, 'Clean record.'));
+    const lines = list
+      .slice(-15)
+      .reverse()
+      .map((c) => `**#${c.id}** ${titles[c.kind]} · ${ts(c.at)} · by <@${c.modId}>\n› ${c.reason}${appeal(c.id) ? ` *(appeal ${appeal(c.id)!.status})*` : ''}`);
+    return void (await done(`${user.username}: ${list.length} case${list.length === 1 ? '' : 's'}`, lines.join('\n'), color.indigo));
+  }
+
+  if (i.commandName === 'unban') {
+    const user = i.options.getUser('user', true);
+    const ban = await i.guild.bans.fetch(user.id).catch(() => null);
+    if (!ban) return void (await done('Not banned', `${user} is not banned.`, color.amber));
+    await i.guild.members.unban(user.id, `${i.user.username}: ${why}`);
+    const c = addCase({ kind: 'unban', userId: user.id, userTag: user.username, modId: i.user.id, reason: why });
+    await log(i.guild, c);
+    return void (await done(`Unbanned ${user.username}`, `Case ${c.id}. They can rejoin with ${INVITE}`));
+  }
+
+  const user = i.options.getUser('member', true);
+  const member = await i.guild.members.fetch(user.id).catch(() => null);
+  if (user.id === i.user.id) return void (await done('Not on yourself', 'Pick someone else.', color.amber));
+  if (user.bot) return void (await done('Not on bots', 'Manage bots from Server Settings.', color.amber));
+  if (member && isStaff(member)) return void (await done('Not on staff', 'Staff are handled by the Admins, not with bot commands.', color.amber));
+  if (!member && i.commandName !== 'ban') return void (await done('Not in the server', `${user} is not a member right now.`, color.amber));
+
+  const kind = i.commandName as 'warn' | 'timeout' | 'kick' | 'ban';
+  const able = { warn: true, timeout: member?.moderatable, kick: member?.kickable, ban: member ? member.bannable : true }[kind];
+  if (!able) return void (await done('Cannot do that', "Yorin Bot's role has to be above theirs in Server Settings › Roles.", color.red));
+
+  const duration = kind === 'timeout' ? durations[i.options.getString('duration', true)]! : undefined;
+  const c = addCase({
+    kind,
+    userId: user.id,
+    userTag: user.username,
+    modId: i.user.id,
+    reason: why,
+    until: duration ? Date.now() + duration.ms : undefined,
+  });
+  // DM first: after a kick or ban the member shares no server with the bot and can't be messaged.
+  const delivered = await dm(user, notice(c, i.guild.name));
+  const audit = `${i.user.username} · case ${c.id}: ${why}`.slice(0, 512);
+  if (kind === 'timeout') await member!.timeout(duration!.ms, audit);
+  if (kind === 'kick') await member!.kick(audit);
+  if (kind === 'ban') await i.guild.members.ban(user.id, { reason: audit, deleteMessageSeconds: purge[i.options.getString('delete_messages') ?? 'none'] });
+  await log(i.guild, c, [{ name: 'DM', value: delivered ? 'Delivered' : 'Not delivered (their DMs are closed)', inline: true }]);
+  const warns = cases(user.id).filter((x) => x.kind === 'warn').length;
+  await done(
+    `${titles[kind]} · ${user.username}`,
+    [
+      `Case ${c.id} logged in #${config.names.modLog}.`,
+      delivered ? 'They got a DM with the reason.' : '**Their DMs are closed**, so they did not get the reason.',
+      kind === 'warn' && warns >= 3 ? `This is warning **${warns}**. Consider a timeout.` : '',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+  );
+}
+
+// ---------- appeals ----------
+
+export async function onAppealButton(i: ButtonInteraction) {
+  const [, action, raw] = i.customId.split(':');
+  const id = Number(raw);
+  const c = findCase(id);
+  if (!c) return void (await i.reply({ content: 'That case no longer exists.', flags: MessageFlags.Ephemeral }));
+
+  if (action === 'open') {
+    if (i.user.id !== c.userId) return void (await i.reply({ content: 'This appeal belongs to someone else.', flags: MessageFlags.Ephemeral }));
+    const guild = await i.client.guilds.fetch(config.guildId);
+    const active =
+      c.kind === 'ban'
+        ? !!(await guild.bans.fetch(c.userId).catch(() => null))
+        : ((await guild.members.fetch(c.userId).catch(() => null))?.communicationDisabledUntilTimestamp ?? 0) > Date.now();
+    if (!active) return void (await i.reply({ content: `This ${titles[c.kind].toLowerCase()} is no longer active, so there is nothing to appeal.` }));
+    const prev = appeal(id);
+    if (prev?.status === 'pending') return void (await i.reply({ content: 'Your appeal is with the staff. You will hear back here.' }));
+    if (prev?.status === 'denied' && Date.now() - prev.at < REAPPEAL_MS) {
+      return void (await i.reply({ content: `Your appeal was declined. You can appeal again ${ts(prev.at + REAPPEAL_MS)}.` }));
+    }
+    return void (await i.showModal(
+      new ModalBuilder()
+        .setCustomId(`appeal:new:${id}`)
+        .setTitle(`Appeal case ${id}`)
+        .addComponents(
+          new ActionRowBuilder<TextInputBuilder>().addComponents(
+            new TextInputBuilder().setCustomId('why').setLabel('Why should we lift it?').setStyle(TextInputStyle.Paragraph).setMaxLength(1000).setRequired(true),
+          ),
+          new ActionRowBuilder<TextInputBuilder>().addComponents(
+            new TextInputBuilder()
+              .setCustomId('next')
+              .setLabel('Anything else we should know?')
+              .setStyle(TextInputStyle.Paragraph)
+              .setMaxLength(500)
+              .setRequired(false),
+          ),
+        ),
+    ));
+  }
+
+  // accept / deny: staff in #appeals
+  if (!i.inCachedGuild()) return;
+  const need = c.kind === 'ban' ? PermissionFlagsBits.BanMembers : PermissionFlagsBits.ModerateMembers;
+  if (!i.member.permissions.has(need)) return void (await i.reply({ content: 'Only staff can decide on appeals.', flags: MessageFlags.Ephemeral }));
+  if (action === 'accept') return void (await decide(i, c, true));
+  if (action === 'deny') {
+    return void (await i.showModal(
+      new ModalBuilder()
+        .setCustomId(`appeal:deny:${id}`)
+        .setTitle('Decline appeal')
+        .addComponents(
+          new ActionRowBuilder<TextInputBuilder>().addComponents(
+            new TextInputBuilder()
+              .setCustomId('note')
+              .setLabel('Message to them (optional)')
+              .setPlaceholder('Sent with the decision. Leave empty for the standard message.')
+              .setStyle(TextInputStyle.Paragraph)
+              .setMaxLength(1000)
+              .setRequired(false),
+          ),
+        ),
+    ));
+  }
+}
+
+export async function onAppealModal(i: ModalSubmitInteraction) {
+  const [, action, raw] = i.customId.split(':');
+  const id = Number(raw);
+  const c = findCase(id);
+  if (!c) return void (await i.reply({ content: 'That case no longer exists.', flags: MessageFlags.Ephemeral }));
+  const field = (name: string) => i.fields.getTextInputValue(name).trim();
+
+  if (action === 'deny') {
+    if (!i.isFromMessage() || !i.inCachedGuild()) return;
+    return void (await decide(i, c, false, field('note')));
+  }
+
+  if (action === 'new') {
+    if (i.user.id !== c.userId || appeal(id)?.status === 'pending') return void (await i.reply({ content: 'This appeal was already sent.' }));
+    const guild = await i.client.guilds.fetch(config.guildId);
+    await guild.channels.fetch();
+    const target = channel(guild, 'appeals') ?? channel(guild, config.names.modLog);
+    if (!target) return void (await i.reply({ content: 'Appeals are not set up yet. Please email contact@yorin.app.' }));
+    const embed = card({ title: `Appeal · case ${id} (${titles[c.kind]})`, description: field('why'), color: color.indigo }).addFields(
+      { name: 'Member', value: `<@${c.userId}> (${c.userTag})`, inline: true },
+      { name: 'Case by', value: `<@${c.modId}> ${ts(c.at)}`, inline: true },
+      { name: 'Original reason', value: c.reason },
+    );
+    if (field('next')) embed.addFields({ name: 'Also', value: field('next') });
+    const earlier = cases(c.userId).length - 1;
+    if (earlier > 0) embed.addFields({ name: 'History', value: `${earlier} other case${earlier === 1 ? '' : 's'} · /cases for details` });
+    await target.send({
+      embeds: [embed],
+      components: [
+        row(
+          new ButtonBuilder().setCustomId(`appeal:accept:${id}`).setLabel(c.kind === 'ban' ? 'Accept and unban' : 'Accept and lift').setStyle(ButtonStyle.Success),
+          new ButtonBuilder().setCustomId(`appeal:deny:${id}`).setLabel('Decline').setStyle(ButtonStyle.Secondary),
+        ),
+      ],
+      allowedMentions: { parse: [] },
+    });
+    setAppeal(id, 'pending');
+    return void (await i.reply({
+      embeds: [
+        card({
+          title: 'Appeal sent',
+          description: [
+            'Thanks. A staff member will look at it, usually within a few days. Press **Appeal** above again any time to see where it stands.',
+            c.kind === 'ban' ? `If it is accepted you can rejoin with ${INVITE}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
+          color: color.green,
+        }),
+      ],
+    }));
+  }
+}
+
+async function decide(i: ButtonInteraction<'cached'> | ModalSubmitInteraction<'cached'>, c: Case, accepted: boolean, note = '') {
+  if (!i.isButton() && !i.isFromMessage()) return;
+  await i.deferUpdate();
+  if (accepted) {
+    if (c.kind === 'ban') await i.guild.members.unban(c.userId, `Appeal accepted by ${i.user.username} (case ${c.id})`).catch(() => {});
+    else await (await i.guild.members.fetch(c.userId).catch(() => null))?.timeout(null, `Appeal accepted by ${i.user.username} (case ${c.id})`).catch(() => {});
+    const lifted = addCase({
+      kind: c.kind === 'ban' ? 'unban' : 'untimeout',
+      userId: c.userId,
+      userTag: c.userTag,
+      modId: i.user.id,
+      reason: `Appeal of case ${c.id} accepted`,
+    });
+    await log(i.guild, lifted);
+  }
+  setAppeal(c.id, accepted ? 'accepted' : 'denied');
+
+  const [embed] = i.message.embeds;
+  const updated = card({ title: embed?.title ?? `Appeal · case ${c.id}`, description: embed?.description ?? '', color: accepted ? color.green : color.red }).setFields(
+    ...(embed?.fields ?? []),
+    { name: 'Decision', value: `${accepted ? 'Accepted' : 'Declined'} by ${i.user}` },
+  );
+  if (note) updated.addFields({ name: 'Message sent to them', value: note });
+  await i.editReply({ embeds: [updated], components: [] });
+
+  const user = await i.client.users.fetch(c.userId).catch(() => null);
+  const reply = card({
+    title: accepted ? 'Your appeal was accepted' : 'About your appeal',
+    description: accepted
+      ? c.kind === 'ban'
+        ? `You are unbanned from **${i.guild.name}**. Welcome back: ${INVITE}`
+        : `Your timeout in **${i.guild.name}** is lifted.`
+      : `The staff reviewed your appeal for case ${c.id} and decided to keep it. You can appeal again ${ts(Date.now() + REAPPEAL_MS)}.`,
+    color: accepted ? color.green : color.indigo,
+  });
+  if (note) reply.addFields({ name: 'A note from the team', value: note });
+  const delivered = user ? await dm(user, { embeds: [reply] }) : false;
+  if (!delivered) {
+    await i.followUp({
+      content: `Could not message <@${c.userId}> (no shared server or closed DMs).${accepted && c.kind === 'ban' ? ` They can rejoin with ${INVITE}` : ''}`,
+      flags: MessageFlags.Ephemeral,
+      allowedMentions: { parse: [] },
+    });
+  }
+}

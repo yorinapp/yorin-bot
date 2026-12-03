@@ -15,12 +15,13 @@ import {
   type ModalSubmitInteraction,
 } from 'discord.js';
 import { config } from './config.ts';
-import { faqs, install, repositories, sourcesHub } from './content.ts';
+import { faqs, install } from './content.ts';
 import { label, latest, pick, totalDownloads, type App, type Release } from './releases.ts';
 import { tags } from './store.ts';
 import { award } from './community.ts';
 import { checkServices, statusLine } from './monitor.ts';
 import { onCloseCommand } from './helpdesk.ts';
+import { sourcesMessage } from './sources.ts';
 import { bullets, bytes, card, color, linkRow, links, platforms, type PlatformKey } from './ui.ts';
 
 const platformChoices = (Object.keys(platforms) as PlatformKey[]).map((k) => ({ name: `${platforms[k].label}`, value: k }));
@@ -285,21 +286,8 @@ export async function onCommand(i: ChatInputCommandInteraction) {
         components: [linkRow([{ label: 'More answers', url: links.faq }])],
       }));
     }
-    case 'sources': {
-      const embed = card({
-        title: 'Community repositories',
-        url: sourcesHub,
-        description: [
-          'Yorin ships with no sources. Copy a URL below and paste it into the app:',
-          '› **iOS:** Browse › Sources › Add a repository',
-          '› **Android:** Extensions › ⋮ › Source repositories',
-          '› **Desktop:** Sources › Repos',
-        ].join('\n'),
-      });
-      for (const r of repositories) embed.addFields({ name: `${r.name} · ${r.format}`, value: '```\n' + r.url + '\n```' });
-      embed.setFooter({ text: 'Lists are maintained by their own communities, not by Yorin' });
-      return void (await i.reply({ ...mention(i), embeds: [embed], components: [linkRow([{ label: 'Full list', url: sourcesHub }])] }));
-    }
+    case 'sources':
+      return void (await i.reply({ ...mention(i), ...sourcesMessage() }));
     case 'bug':
       return void (await i.showModal(bugModal(i.options.getString('platform', true))));
     case 'suggest':
