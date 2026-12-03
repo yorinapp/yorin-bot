@@ -8,6 +8,7 @@ import { onHelpdeskButton, onHelpdeskModal, syncHelpdeskPanel } from './helpdesk
 import { onMessage, syncIntros } from './community.ts';
 import { config } from './config.ts';
 import { label, latest, pick, repos, type App, type Release } from './releases.ts';
+import { watchServices } from './monitor.ts';
 import { kv } from './store.ts';
 import { bytes, card, color, linkRow, links, platforms, tidyNotes, useAvatar, type PlatformKey } from './ui.ts';
 
@@ -155,6 +156,7 @@ client.once(Events.ClientReady, async (c) => {
   const tick = () => checkReleases(guild).catch((e) => log('releases', e));
   await tick();
   setInterval(tick, config.releaseInterval * 60_000);
+  setInterval(() => watchServices(guild).catch((e) => log('monitor', e.message)), 5 * 60_000);
 });
 
 client.on(Events.ThreadCreate, async (thread, newlyCreated) => {
