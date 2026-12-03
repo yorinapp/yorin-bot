@@ -11,6 +11,7 @@ import {
   ButtonBuilder,
   ButtonStyle,
   ChannelType,
+  GuildDefaultMessageNotifications,
   MessageFlags,
   ModalBuilder,
   PermissionFlagsBits,
@@ -290,6 +291,9 @@ export async function syncAppealsServer(client: Client) {
     );
   }
   const everyone = guild.roles.everyone;
+  // Members can only read #appeal and press its button: no messages, reactions, threads, voice or invites anywhere.
+  await everyone.setPermissions([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], 'Appeals only').catch(() => {});
+  await guild.setDefaultMessageNotifications(GuildDefaultMessageNotifications.OnlyMentions).catch(() => {});
   let channel = guild.channels.cache.find((c) => c.name === 'appeal' && c.type === ChannelType.GuildText) as TextChannel | undefined;
   channel ??= await guild.channels.create({ name: 'appeal', type: ChannelType.GuildText, topic: 'Banned from the Yorin server? Appeal here.' });
   await channel.permissionOverwrites.edit(everyone, {
