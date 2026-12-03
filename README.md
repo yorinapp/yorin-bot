@@ -34,6 +34,7 @@ It also:
 - **announces every release** of iOS, Android and desktop in **#releases** and **#announcements** (pinging
   *Announcements Ping* and publishing to following servers), with the notes and download buttons;
 - **greets every new #help post** with a short checklist and the `/solved` hint;
+- keeps **#install-guide** up to date: one card per platform with direct download buttons, refreshed on start and after every release;
 - shows **Watching yorin.app** as its status.
 
 Commands register themselves in the server on every start.

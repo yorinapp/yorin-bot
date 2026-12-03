@@ -32,6 +32,7 @@ export const links = {
   faq: 'https://yorin.app/#faq',
   github: 'https://github.com/yorinapp/yorin',
   sidestore: 'https://docs.sidestore.io',
+  sidestoreHome: 'https://sidestore.io',
   sidestoreSource: 'https://raw.githubusercontent.com/yorinapp/yorin-ios/main/sidestore/yorin.json',
   obtainium: 'https://obtainium.imranr.dev',
 } as const;

@@ -3,11 +3,11 @@
  * Run: DISCORD_TOKEN=… node src/index.ts (Node 24+, no build step).
  */
 import { ActivityType, ChannelType, Client, Events, GatewayIntentBits, MessageFlags, type ForumChannel, type Guild, type NewsChannel, type TextChannel } from 'discord.js';
-import { definitions, onAutocomplete, onCommand, onModal } from './commands.ts';
+import { definitions, downloadCard, onAutocomplete, onCommand, onModal } from './commands.ts';
 import { config } from './config.ts';
 import { label, latest, pick, repos, type App, type Release } from './releases.ts';
 import { kv } from './store.ts';
-import { bytes, card, color, linkRow, links, platforms, tidyNotes, useAvatar } from './ui.ts';
+import { bytes, card, color, linkRow, links, platforms, tidyNotes, useAvatar, type PlatformKey } from './ui.ts';
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
@@ -44,6 +44,7 @@ function releaseMessage(r: Release) {
 const byName = <T>(guild: Guild, name: string) => guild.channels.cache.find((c) => c.name === name) as T | undefined;
 
 async function checkReleases(guild: Guild) {
+  let announced = false;
   for (const app of Object.keys(repos) as App[]) {
     let release: Release;
     try {
@@ -62,6 +63,7 @@ async function checkReleases(guild: Guild) {
       continue;
     }
     log(`releases ${app}: announcing ${release.tag}`);
+    announced = true;
     const message = releaseMessage(release);
     const releases = byName<TextChannel>(guild, config.names.releases);
     await releases?.send({ ...message, allowedMentions: { parse: [] } }).catch((e) => log('post #releases', e.message));
@@ -79,6 +81,41 @@ async function checkReleases(guild: Guild) {
       if (sent && news.type === ChannelType.GuildAnnouncement) await sent.crosspost().catch(() => {});
     }
   }
+  if (announced) await syncInstallGuide(guild).catch((e) => log('install guide', e.message));
+}
+
+// ---------- #install-guide (owned by the bot, refreshed on start and after every release) ----------
+
+async function syncInstallGuide(guild: Guild) {
+  const channel = byName<TextChannel>(guild, 'install-guide');
+  if (!channel || !client.user) return;
+  const intro = {
+    embeds: [
+      card({
+        title: 'How to install Yorin',
+        url: links.download,
+        description: [
+          'Pick your device below. The buttons always point at the newest version.',
+          '',
+          '› Every app **updates itself** after the first install.',
+          '› Optional: sign in to a **Yorin account** (Settings › Yorin account) to sync your library and progress across devices.',
+          '› Stuck? Ask in the **help** forum or use **/faq**.',
+        ].join('\n'),
+      }),
+    ],
+    components: [linkRow([{ label: 'yorin.app/download', url: links.download }, { label: 'FAQ', url: links.faq }])],
+  };
+  const parts = [intro, ...(await Promise.all((['ios', 'android', 'tv', 'desktop'] as PlatformKey[]).map(downloadCard)))];
+  const mine = [...(await channel.messages.fetch({ limit: 50 })).values()]
+    .filter((m) => m.author.id === client.user!.id)
+    .sort((a, b) => a.createdTimestamp - b.createdTimestamp);
+  if (mine.length === parts.length) {
+    for (const [n, m] of mine.entries()) await m.edit({ content: null, ...parts[n]! });
+  } else {
+    for (const m of mine) await m.delete().catch(() => {});
+    for (const part of parts) await channel.send({ ...part, allowedMentions: { parse: [] } });
+  }
+  log(`install guide: ${mine.length === parts.length ? 'updated' : 'reposted'} ${parts.length} cards`);
 }
 
 // ---------- help forum ----------
@@ -110,6 +147,7 @@ client.once(Events.ClientReady, async (c) => {
   await guild.roles.fetch();
   await guild.commands.set(definitions);
   log(`Registered ${definitions.length} commands in ${guild.name}`);
+  await syncInstallGuide(guild).catch((e) => log('install guide', e.message));
   const tick = () => checkReleases(guild).catch((e) => log('releases', e));
   await tick();
   setInterval(tick, config.releaseInterval * 60_000);

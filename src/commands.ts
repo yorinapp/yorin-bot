@@ -124,7 +124,7 @@ async function latestCard(): Promise<{ embeds: ReturnType<typeof card>[]; compon
 
 // ---------- /download ----------
 
-async function downloadCard(key: PlatformKey) {
+export async function downloadCard(key: PlatformKey) {
   const p = platforms[key];
   const guide = install[key];
   const embed = card({ title: `${guide.title}`, color: p.color, url: `${links.download}` })
@@ -138,9 +138,13 @@ async function downloadCard(key: PlatformKey) {
     embed.addFields({ name: 'Latest', value: `**${label(release)}** · <t:${Math.floor(release.published.getTime() / 1000)}:R>`, inline: true });
     const add = (name: string, asset?: { url: string; size: number }, emoji?: string) =>
       asset && buttons.push({ label: `${name} · ${bytes(asset.size)}`, url: asset.url, emoji });
-    if (key === 'ios') add('Yorin.ipa', files.ipa);
-    if (key === 'android') add('64-bit APK', files.apk64), add('32-bit APK', files.apk32);
-    if (key === 'tv') add('TV APK (32-bit)', files.apk32), add('64-bit APK', files.apk64);
+    if (key === 'ios') {
+      buttons.push({ label: 'Get SideStore', url: links.sidestoreHome }, { label: 'Setup guide', url: links.sidestore });
+      add('Yorin.ipa', files.ipa);
+    }
+    if (key === 'android') add('Download for phones', files.apk64), add('Older phones (32-bit)', files.apk32);
+    if (key === 'tv') add('Download for TV', files.apk32), add('Newer TVs (64-bit)', files.apk64);
+    if (key === 'android' || key === 'tv') buttons.push({ label: 'Obtainium', url: links.obtainium });
     if (key === 'desktop') {
       add('Mac (Apple)', files.macArm);
       add('Mac (Intel)', files.macIntel);
