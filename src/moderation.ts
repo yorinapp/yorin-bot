@@ -272,8 +272,9 @@ export async function onModCommand(i: ChatInputCommandInteraction) {
 // ---------- appeals server ----------
 
 const APPEALS_NAME = 'Yorin Appeals';
+const APPEALS_ID = process.env.APPEALS_GUILD_ID || '1578033286893015165';
 const appealsGuild = (client: Client) =>
-  client.guilds.cache.find((g) => g.id !== config.guildId && (g.id === process.env.APPEALS_GUILD_ID || g.name === APPEALS_NAME));
+  client.guilds.cache.find((g) => g.id !== config.guildId && (g.id === APPEALS_ID || g.name === APPEALS_NAME));
 export const appealsInvite = () => kv.get('appeals:invite') || undefined;
 
 /** Keeps the appeals server to one read-only #appeal channel with the Appeal button, and a permanent invite. */
@@ -281,6 +282,7 @@ export async function syncAppealsServer(client: Client) {
   const guild = appealsGuild(client);
   if (!guild) return;
   await guild.channels.fetch();
+  if (!guild.icon) await guild.setIcon(client.user!.displayAvatarURL({ extension: 'png', size: 512 })).catch(() => {});
   const everyone = guild.roles.everyone;
   let channel = guild.channels.cache.find((c) => c.name === 'appeal' && c.type === ChannelType.GuildText) as TextChannel | undefined;
   channel ??= await guild.channels.create({ name: 'appeal', type: ChannelType.GuildText, topic: 'Banned from the Yorin server? Appeal here.' });
