@@ -2,11 +2,15 @@
  * Moderation with appeals. /warn, /timeout, /kick and /ban DM the member first (a banned member shares no server
  * with the bot afterwards, so the DM has to go out before the ban), log a numbered case in #mod-log, and bans and
  * timeouts carry an Appeal button. Appeals land in the staff-only #appeals channel with Accept and Deny.
+ *
+ * Discord drops button clicks from a member who shares no server with the bot, so a banned member appeals from the
+ * small "Yorin Appeals" server instead: the ban DM links to it, and its #appeal channel holds the Appeal button.
  */
 import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ChannelType,
   MessageFlags,
   ModalBuilder,
   PermissionFlagsBits,
@@ -15,6 +19,7 @@ import {
   TextInputStyle,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
+  type Client,
   type Guild,
   type GuildMember,
   type ModalSubmitInteraction,
@@ -166,14 +171,25 @@ function notice(c: Case, guildName: string) {
     {
       name: appealable ? 'Think this was a mistake?' : 'Questions?',
       value: appealable
-        ? 'Press **Appeal** below and tell us why. A staff member will look at it. You can appeal once per case.'
+        ? c.kind === 'ban'
+          ? appealsInvite()
+            ? 'Press **Appeal** to join the small Yorin Appeals server, then press **Appeal** in its #appeal channel and tell us why.'
+            : 'Email contact@yorin.app with your Discord username and why we should lift it.'
+          : 'Press **Appeal** below and tell us why. A staff member will look at it. You can appeal once per case.'
         : 'Please re-read the rules in #rules. You can open a ticket in the help desk to talk to staff.',
     },
   );
   embed.setFooter({ text: `Case ${c.id}` });
   return {
     embeds: [embed],
-    components: appealable ? [row(new ButtonBuilder().setCustomId(`appeal:open:${c.id}`).setLabel('Appeal').setStyle(ButtonStyle.Primary))] : [],
+    components:
+      c.kind === 'ban'
+        ? appealsInvite()
+          ? [row(new ButtonBuilder().setURL(appealsInvite()!).setLabel('Appeal').setStyle(ButtonStyle.Link))]
+          : []
+        : appealable
+          ? [row(new ButtonBuilder().setCustomId(`appeal:open:${c.id}`).setLabel('Appeal').setStyle(ButtonStyle.Primary))]
+          : [],
   };
 }
 
@@ -253,46 +269,90 @@ export async function onModCommand(i: ChatInputCommandInteraction) {
   );
 }
 
+// ---------- appeals server ----------
+
+const APPEALS_NAME = 'Yorin Appeals';
+const appealsGuild = (client: Client) =>
+  client.guilds.cache.find((g) => g.id !== config.guildId && (g.id === process.env.APPEALS_GUILD_ID || g.name === APPEALS_NAME));
+export const appealsInvite = () => kv.get('appeals:invite') || undefined;
+
+/** Keeps the appeals server to one read-only #appeal channel with the Appeal button, and a permanent invite. */
+export async function syncAppealsServer(client: Client) {
+  const guild = appealsGuild(client);
+  if (!guild) return;
+  await guild.channels.fetch();
+  const everyone = guild.roles.everyone;
+  let channel = guild.channels.cache.find((c) => c.name === 'appeal' && c.type === ChannelType.GuildText) as TextChannel | undefined;
+  channel ??= await guild.channels.create({ name: 'appeal', type: ChannelType.GuildText, topic: 'Banned from the Yorin server? Appeal here.' });
+  await channel.permissionOverwrites.edit(everyone, {
+    ViewChannel: true,
+    ReadMessageHistory: true,
+    SendMessages: false,
+    AddReactions: false,
+    CreatePublicThreads: false,
+    CreatePrivateThreads: false,
+  });
+  for (const c of guild.channels.cache.values()) {
+    if (c.id !== channel.id && 'permissionOverwrites' in c) await c.permissionOverwrites.edit(everyone, { ViewChannel: false }).catch(() => {});
+  }
+
+  const panel = {
+    embeds: [
+      card({
+        title: 'Appeal a ban from Yorin',
+        description: [
+          'This server only exists so you can appeal. Press **Appeal**, tell us what happened and why the ban should be lifted.',
+          '',
+          '› Staff answer within a few days, by DM from Yorin Bot. Keep your DMs open for this server.',
+          '› One appeal per ban. If it is declined, you can try again after 30 days.',
+          '› Be honest and respectful. Spam or abuse here ends the appeal.',
+        ].join('\n'),
+      }),
+    ],
+    components: [row(new ButtonBuilder().setCustomId('appeal:start').setLabel('Appeal').setStyle(ButtonStyle.Primary))],
+  };
+  const known = kv.get('appeals:panel');
+  const existing = known ? await channel.messages.fetch(known).catch(() => null) : null;
+  if (existing) await existing.edit(panel);
+  else kv.set('appeals:panel', (await channel.send(panel)).id);
+
+  const invites = await guild.invites.fetch().catch(() => null);
+  const saved = appealsInvite();
+  if (!saved || !invites?.some((inv) => inv.url === saved)) {
+    const invite = await channel.createInvite({ maxAge: 0, maxUses: 0, unique: false, reason: 'Ban DMs link here' });
+    kv.set('appeals:invite', invite.url);
+  }
+}
+
+/** After an accepted ban appeal, the member no longer needs the appeals server. */
+async function leaveAppealsServer(client: Client, userId: string) {
+  const member = await appealsGuild(client)?.members.fetch({ user: userId, force: true }).catch(() => null);
+  await member?.kick('Appeal accepted').catch(() => {});
+}
+
 // ---------- appeals ----------
 
 export async function onAppealButton(i: ButtonInteraction) {
   const [, action, raw] = i.customId.split(':');
+  const main = await i.client.guilds.fetch(config.guildId);
+  if (action === 'start') {
+    const banned = await main.bans.fetch(i.user.id).catch(() => null);
+    const latest = cases(i.user.id).filter((x) => x.kind === 'ban').at(-1);
+    if (!banned) {
+      return void (await i.reply({ content: `You are not banned from the Yorin server. Join it here: ${INVITE}`, flags: MessageFlags.Ephemeral }));
+    }
+    if (!latest) {
+      return void (await i.reply({
+        content: 'We could not find your case. Please email contact@yorin.app with your Discord username.',
+        flags: MessageFlags.Ephemeral,
+      }));
+    }
+    return void (await openAppeal(i, latest, main));
+  }
   const id = Number(raw);
   const c = findCase(id);
   if (!c) return void (await i.reply({ content: 'That case no longer exists.', flags: MessageFlags.Ephemeral }));
-
-  if (action === 'open') {
-    if (i.user.id !== c.userId) return void (await i.reply({ content: 'This appeal belongs to someone else.', flags: MessageFlags.Ephemeral }));
-    const guild = await i.client.guilds.fetch(config.guildId);
-    const active =
-      c.kind === 'ban'
-        ? !!(await guild.bans.fetch(c.userId).catch(() => null))
-        : ((await guild.members.fetch({ user: c.userId, force: true }).catch(() => null))?.communicationDisabledUntilTimestamp ?? 0) > Date.now();
-    if (!active) return void (await i.reply({ content: `This ${titles[c.kind].toLowerCase()} is no longer active, so there is nothing to appeal.` }));
-    const prev = appeal(id);
-    if (prev?.status === 'pending') return void (await i.reply({ content: 'Your appeal is with the staff. You will hear back here.' }));
-    if (prev?.status === 'denied' && Date.now() - prev.at < REAPPEAL_MS) {
-      return void (await i.reply({ content: `Your appeal was declined. You can appeal again ${ts(prev.at + REAPPEAL_MS)}.` }));
-    }
-    return void (await i.showModal(
-      new ModalBuilder()
-        .setCustomId(`appeal:new:${id}`)
-        .setTitle(`Appeal case ${id}`)
-        .addComponents(
-          new ActionRowBuilder<TextInputBuilder>().addComponents(
-            new TextInputBuilder().setCustomId('why').setLabel('Why should we lift it?').setStyle(TextInputStyle.Paragraph).setMaxLength(1000).setRequired(true),
-          ),
-          new ActionRowBuilder<TextInputBuilder>().addComponents(
-            new TextInputBuilder()
-              .setCustomId('next')
-              .setLabel('Anything else we should know?')
-              .setStyle(TextInputStyle.Paragraph)
-              .setMaxLength(500)
-              .setRequired(false),
-          ),
-        ),
-    ));
-  }
+  if (action === 'open') return void (await openAppeal(i, c, main));
 
   // accept / deny: staff in #appeals
   if (!i.inCachedGuild()) return;
@@ -319,6 +379,40 @@ export async function onAppealButton(i: ButtonInteraction) {
   }
 }
 
+/** Checks the case can be appealed, then shows the appeal form. */
+async function openAppeal(i: ButtonInteraction, c: Case, guild: Guild) {
+  const say = (content: string) => i.reply({ content, flags: MessageFlags.Ephemeral });
+  if (i.user.id !== c.userId) return void (await say('This appeal belongs to someone else.'));
+  const active =
+    c.kind === 'ban'
+      ? !!(await guild.bans.fetch(c.userId).catch(() => null))
+      : ((await guild.members.fetch({ user: c.userId, force: true }).catch(() => null))?.communicationDisabledUntilTimestamp ?? 0) > Date.now();
+  if (!active) return void (await say(`This ${titles[c.kind].toLowerCase()} is no longer active, so there is nothing to appeal.`));
+  const prev = appeal(c.id);
+  if (prev?.status === 'pending') return void (await say('Your appeal is with the staff. You will get a DM with the decision.'));
+  if (prev?.status === 'denied' && Date.now() - prev.at < REAPPEAL_MS) {
+    return void (await say(`Your appeal was declined. You can appeal again ${ts(prev.at + REAPPEAL_MS)}.`));
+  }
+  await i.showModal(
+    new ModalBuilder()
+      .setCustomId(`appeal:new:${c.id}`)
+      .setTitle(`Appeal case ${c.id}`)
+      .addComponents(
+        new ActionRowBuilder<TextInputBuilder>().addComponents(
+          new TextInputBuilder().setCustomId('why').setLabel('Why should we lift it?').setStyle(TextInputStyle.Paragraph).setMaxLength(1000).setRequired(true),
+        ),
+        new ActionRowBuilder<TextInputBuilder>().addComponents(
+          new TextInputBuilder()
+            .setCustomId('next')
+            .setLabel('Anything else we should know?')
+            .setStyle(TextInputStyle.Paragraph)
+            .setMaxLength(500)
+            .setRequired(false),
+        ),
+      ),
+  );
+}
+
 export async function onAppealModal(i: ModalSubmitInteraction) {
   const [, action, raw] = i.customId.split(':');
   const id = Number(raw);
@@ -332,11 +426,11 @@ export async function onAppealModal(i: ModalSubmitInteraction) {
   }
 
   if (action === 'new') {
-    if (i.user.id !== c.userId || appeal(id)?.status === 'pending') return void (await i.reply({ content: 'This appeal was already sent.' }));
+    if (i.user.id !== c.userId || appeal(id)?.status === 'pending') return void (await i.reply({ content: 'This appeal was already sent.', flags: MessageFlags.Ephemeral }));
     const guild = await i.client.guilds.fetch(config.guildId);
     await guild.channels.fetch();
     const target = channel(guild, 'appeals') ?? channel(guild, config.names.modLog);
-    if (!target) return void (await i.reply({ content: 'Appeals are not set up yet. Please email contact@yorin.app.' }));
+    if (!target) return void (await i.reply({ content: 'Appeals are not set up yet. Please email contact@yorin.app.', flags: MessageFlags.Ephemeral }));
     const embed = card({ title: `Appeal · case ${id} (${titles[c.kind]})`, description: field('why'), color: color.indigo }).addFields(
       { name: 'Member', value: `<@${c.userId}> (${c.userTag})`, inline: true },
       { name: 'Case by', value: `<@${c.modId}> ${ts(c.at)}`, inline: true },
@@ -357,12 +451,12 @@ export async function onAppealModal(i: ModalSubmitInteraction) {
     });
     setAppeal(id, 'pending');
     return void (await i.reply({
+      flags: MessageFlags.Ephemeral,
       embeds: [
         card({
           title: 'Appeal sent',
           description: [
-            'Thanks. A staff member will look at it, usually within a few days. Press **Appeal** above again any time to see where it stands.',
-            c.kind === 'ban' ? `If it is accepted you can rejoin with ${INVITE}` : '',
+            'Thanks. A staff member will look at it, usually within a few days, and you will get a DM with the decision. Press **Appeal** again any time to see where it stands.',
           ]
             .filter(Boolean)
             .join('\n\n'),
@@ -410,6 +504,8 @@ async function decide(i: ButtonInteraction<'cached'> | ModalSubmitInteraction<'c
   });
   if (note) reply.addFields({ name: 'A note from the team', value: note });
   const delivered = user ? await dm(user, { embeds: [reply] }) : false;
+  // The DM goes out while they still share the appeals server with the bot.
+  if (accepted && c.kind === 'ban') await leaveAppealsServer(i.client, c.userId);
   if (!delivered) {
     await i.followUp({
       content: `Could not message <@${c.userId}> (no shared server or closed DMs).${accepted && c.kind === 'ban' ? ` They can rejoin with ${INVITE}` : ''}`,

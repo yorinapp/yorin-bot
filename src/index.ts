@@ -9,7 +9,7 @@ import { onMessage, syncIntros } from './community.ts';
 import { config } from './config.ts';
 import { label, latest, pick, repos, type App, type Release } from './releases.ts';
 import { watchServices } from './monitor.ts';
-import { isModCommand, modDefinitions, onAppealButton, onAppealModal, onModCommand } from './moderation.ts';
+import { isModCommand, modDefinitions, onAppealButton, onAppealModal, onModCommand, syncAppealsServer } from './moderation.ts';
 import { onSuggestionVote } from './suggestions.ts';
 import { kv } from './store.ts';
 import { bytes, card, color, linkRow, links, platforms, tidyNotes, useAvatar, type PlatformKey } from './ui.ts';
@@ -159,6 +159,7 @@ client.once(Events.ClientReady, async (c) => {
   await syncInstallGuide(guild).catch((e) => log('install guide', e.message));
   await syncHelpdeskPanel(guild, c.user.id).catch((e) => log('help desk', e.message));
   await syncIntros(guild).catch((e) => log('intros', e.message));
+  await syncAppealsServer(c).catch((e) => log('appeals server', e.message));
   const tick = () => checkReleases(guild).catch((e) => log('releases', e));
   await tick();
   setInterval(tick, config.releaseInterval * 60_000);
@@ -173,6 +174,8 @@ client.on(Events.ThreadCreate, async (thread, newlyCreated) => {
   }
 });
 
+// Inviting the bot to the appeals server sets it up right away.
+client.on(Events.GuildCreate, () => void syncAppealsServer(client).catch((e) => log('appeals server', e.message)));
 client.on(Events.MessageCreate, (m) => void onMessage(m).catch((e) => log('achievements', e.message)));
 client.on(Events.MessageReactionAdd, (r) => void onSuggestionVote(r).catch((e) => log('top suggestions', e.message)));
 client.on(Events.MessageReactionRemove, (r) => void onSuggestionVote(r).catch((e) => log('top suggestions', e.message)));
