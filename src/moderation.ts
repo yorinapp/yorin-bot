@@ -510,7 +510,6 @@ async function openAppealThread(i: ButtonInteraction, c: Case) {
   await thread.send({
     content: `${i.user} ${staff.map((id) => `<@&${id}>`).join(' ')}`,
     embeds: [intro],
-    components: [decisionRow(c)],
     allowedMentions: { users: [i.user.id], roles: staff },
   });
 
@@ -527,8 +526,9 @@ async function openAppealThread(i: ButtonInteraction, c: Case) {
   );
   const links = [{ label: 'Open the appeal', url: thread.url }];
   if (appealsInvite()) links.push({ label: 'Join the appeals server', url: appealsInvite()! });
+  // The decision buttons live here, on the staff-only main-server channel: the member can see everything in the thread.
   const sent = await target
-    ?.send({ embeds: [notice], components: [linkRow(links)], allowedMentions: { parse: [] } })
+    ?.send({ embeds: [notice], components: [decisionRow(c), linkRow(links)], allowedMentions: { parse: [] } })
     .catch(() => null);
   if (sent) kv.set(`appeal-notice:${c.id}`, `${sent.channelId}:${sent.id}`);
 
@@ -618,7 +618,8 @@ async function decide(i: ButtonInteraction | ModalMessageModalSubmitInteraction,
     { name: 'Decision', value: decision },
   );
   if (note) updated.addFields({ name: 'Message to them', value: note });
-  await i.editReply({ embeds: [updated], components: [] });
+  const keepLinks = i.message.components.filter((r) => 'components' in r && r.components.every((b) => 'url' in b && b.url));
+  await i.editReply({ embeds: [updated], components: keepLinks as never });
 
   const outcome = card({
     title: accepted ? 'Your appeal was accepted' : 'Your appeal was declined',
@@ -641,7 +642,7 @@ async function decide(i: ButtonInteraction | ModalMessageModalSubmitInteraction,
   }
   // And mark the heads-up on the main server.
   const [noticeChannel, noticeId] = (kv.get(`appeal-notice:${c.id}`) ?? '').split(':');
-  if (noticeChannel && noticeId) {
+  if (noticeChannel && noticeId && noticeId !== i.message.id) {
     const ch = await i.client.channels.fetch(noticeChannel).catch(() => null);
     const msg = ch?.isTextBased() ? await ch.messages.fetch(noticeId).catch(() => null) : null;
     const [old] = msg?.embeds ?? [];
