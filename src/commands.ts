@@ -17,7 +17,7 @@ import {
 import { config } from './config.ts';
 import { faqs, install } from './content.ts';
 import { label, latest, pick, totalDownloads, type App, type Release } from './releases.ts';
-import { tags } from './store.ts';
+import { kv, tags } from './store.ts';
 import { award } from './community.ts';
 import { checkServices, statusLine } from './monitor.ts';
 import { onCloseCommand } from './helpdesk.ts';
@@ -249,6 +249,7 @@ export async function onModal(i: ModalSubmitInteraction) {
       embeds: [embed],
       allowedMentions: { users: [] },
     });
+    kv.set(`idea-owner:${thread.id}`, i.user.id);
     await thread.members.add(i.user.id).catch(() => {});
     if (i.member && 'roles' in i.member && !Array.isArray(i.member.roles)) await award(i.member as never, 'ideaSpark');
     await i.editReply({ embeds: [card({ title: 'Idea posted', description: `Thanks! Others can vote on it here: ${thread}`, color: color.green })] });

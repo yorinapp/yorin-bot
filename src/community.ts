@@ -15,6 +15,7 @@ import {
 } from 'discord.js';
 import { config } from './config.ts';
 import { sourcesMessage } from './sources.ts';
+import { TOP_VOTES } from './suggestions.ts';
 import { kv } from './store.ts';
 import { bullets, card, color, links } from './ui.ts';
 
@@ -81,6 +82,14 @@ const intros: Record<string, { title: string; lines: string[] }> = {
       bullets(Object.values(achievements).map((a) => `**${a.title}**: ${achievementHint(a.title)}`)),
     ],
   },
+  'top-suggestions': {
+    title: 'Top suggestions',
+    lines: [
+      `The most wanted ideas: every post in #feature-requests that reaches **${TOP_VOTES} 👍** shows up here, with its votes and status kept up to date.`,
+      '',
+      'Want something here? Post it with **/suggest** and get people voting.',
+    ],
+  },
   'dev-chat': {
     title: 'Build Yorin with us',
     lines: [
@@ -131,6 +140,8 @@ const forumGuides: Record<string, { title: string; lines: string[] }> = {
     title: 'Read me: feature ideas',
     lines: [
       'Use **/suggest**, or open a post with one idea. Search first and **vote with 👍** on ideas you like: the most wanted ones move up the roadmap.',
+      '',
+      `Ideas that reach **${TOP_VOTES} 👍** are featured in #top-suggestions.`,
     ],
   },
 };
