@@ -60,6 +60,7 @@ export const definitions = [
   new SlashCommandBuilder().setName('close').setDescription('Close this ticket or candidate chat'),
   new SlashCommandBuilder().setName('status').setDescription('Is everything up? Website, accounts and downloads'),
   new SlashCommandBuilder().setName('about').setDescription('What Yorin is, in one card'),
+  forUser(new SlashCommandBuilder().setName('github').setDescription('The Yorin source code on GitHub, and how to contribute')),
   new SlashCommandBuilder()
     .setName('stats')
     .setDescription('Account and download numbers (staff)')
@@ -322,6 +323,34 @@ export async function onCommand(i: ChatInputCommandInteraction) {
         ],
       }));
     }
+    case 'github':
+      return void (await i.reply({
+        ...mention(i),
+        embeds: [
+          card({
+            title: 'yorinapp/yorin on GitHub',
+            url: links.github,
+            description: [
+              'Yorin is **open source** (Apache 2.0): the iPhone, Android, desktop and website code all live in one repo.',
+              '',
+              bullets([
+                '**Contribute:** start with CONTRIBUTING.md, every app builds from a clean clone',
+                '**First steps:** issues labelled **good first issue**',
+                '**Bugs and ideas:** open an issue, or use **/bug** and **/suggest** here',
+                '**Questions about the code:** ask in #dev-chat',
+              ]),
+            ].join('\n'),
+          }),
+        ],
+        components: [
+          linkRow([
+            { label: 'Repository', url: links.github },
+            { label: 'Good first issues', url: `${links.github}/labels/good%20first%20issue` },
+            { label: 'Contributing', url: `${links.github}/blob/main/CONTRIBUTING.md` },
+            { label: 'Downloads', url: links.download },
+          ]),
+        ],
+      }));
     case 'about':
       return void (await i.reply({
         embeds: [
