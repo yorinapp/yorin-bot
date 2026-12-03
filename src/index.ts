@@ -2,7 +2,7 @@
  * Yorin Bot. Slash commands, release announcements and help-forum care for the Yorin Discord.
  * Run: DISCORD_TOKEN=… node src/index.ts (Node 24+, no build step).
  */
-import { ActivityType, ChannelType, Client, Events, GatewayIntentBits, MessageFlags, type ForumChannel, type Guild, type NewsChannel, type TextChannel } from 'discord.js';
+import { ActivityType, ChannelType, Client, Events, GatewayIntentBits, MessageFlags, Partials, type ForumChannel, type Guild, type NewsChannel, type TextChannel } from 'discord.js';
 import { definitions, downloadCard, onAutocomplete, onCommand, onModal } from './commands.ts';
 import { onHelpdeskButton, onHelpdeskModal, syncHelpdeskPanel } from './helpdesk.ts';
 import { onMessage, syncIntros } from './community.ts';
@@ -10,10 +10,15 @@ import { config } from './config.ts';
 import { label, latest, pick, repos, type App, type Release } from './releases.ts';
 import { watchServices } from './monitor.ts';
 import { isModCommand, modDefinitions, onAppealButton, onAppealModal, onModCommand } from './moderation.ts';
+import { onSuggestionVote } from './suggestions.ts';
 import { kv } from './store.ts';
 import { bytes, card, color, linkRow, links, platforms, tidyNotes, useAvatar, type PlatformKey } from './ui.ts';
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages] });
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions],
+  // Votes on older forum posts arrive for messages the bot has not cached.
+  partials: [Partials.Message, Partials.Reaction],
+});
 
 const log = (...args: unknown[]) => console.log(new Date().toISOString(), ...args);
 
@@ -169,6 +174,8 @@ client.on(Events.ThreadCreate, async (thread, newlyCreated) => {
 });
 
 client.on(Events.MessageCreate, (m) => void onMessage(m).catch((e) => log('achievements', e.message)));
+client.on(Events.MessageReactionAdd, (r) => void onSuggestionVote(r).catch((e) => log('top suggestions', e.message)));
+client.on(Events.MessageReactionRemove, (r) => void onSuggestionVote(r).catch((e) => log('top suggestions', e.message)));
 
 client.on(Events.InteractionCreate, async (i) => {
   try {
