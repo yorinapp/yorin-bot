@@ -282,7 +282,13 @@ export async function syncAppealsServer(client: Client) {
   const guild = appealsGuild(client);
   if (!guild) return;
   await guild.channels.fetch();
-  if (!guild.icon) await guild.setIcon(client.user!.displayAvatarURL({ extension: 'png', size: 512 })).catch(() => {});
+  // The Yorin moon under a red ban sign (assets/appeals-icon.png). Bump the version to push a new icon.
+  if (kv.get('appeals:icon') !== '1') {
+    await guild.setIcon('https://raw.githubusercontent.com/yorinapp/yorin-bot/main/assets/appeals-icon.png').then(
+      () => kv.set('appeals:icon', '1'),
+      () => {},
+    );
+  }
   const everyone = guild.roles.everyone;
   let channel = guild.channels.cache.find((c) => c.name === 'appeal' && c.type === ChannelType.GuildText) as TextChannel | undefined;
   channel ??= await guild.channels.create({ name: 'appeal', type: ChannelType.GuildText, topic: 'Banned from the Yorin server? Appeal here.' });
