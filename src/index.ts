@@ -9,6 +9,7 @@ import { onMessage, syncIntros } from './community.ts';
 import { config } from './config.ts';
 import { label, latest, pick, repos, type App, type Release } from './releases.ts';
 import { watchServices } from './monitor.ts';
+import { isModCommand, modDefinitions, onAppealButton, onAppealModal, onModCommand } from './moderation.ts';
 import { kv } from './store.ts';
 import { bytes, card, color, linkRow, links, platforms, tidyNotes, useAvatar, type PlatformKey } from './ui.ts';
 
@@ -148,8 +149,8 @@ client.once(Events.ClientReady, async (c) => {
   const guild = await c.guilds.fetch(config.guildId);
   await guild.channels.fetch();
   await guild.roles.fetch();
-  await guild.commands.set(definitions);
-  log(`Registered ${definitions.length} commands in ${guild.name}`);
+  await guild.commands.set([...definitions, ...modDefinitions]);
+  log(`Registered ${definitions.length + modDefinitions.length} commands in ${guild.name}`);
   await syncInstallGuide(guild).catch((e) => log('install guide', e.message));
   await syncHelpdeskPanel(guild, c.user.id).catch((e) => log('help desk', e.message));
   await syncIntros(guild).catch((e) => log('intros', e.message));
@@ -171,8 +172,10 @@ client.on(Events.MessageCreate, (m) => void onMessage(m).catch((e) => log('achie
 
 client.on(Events.InteractionCreate, async (i) => {
   try {
-    if (i.isChatInputCommand()) await onCommand(i);
+    if (i.isChatInputCommand()) await (isModCommand(i.commandName) ? onModCommand(i) : onCommand(i));
     else if (i.isAutocomplete()) await onAutocomplete(i);
+    else if (i.isButton() && i.customId.startsWith('appeal:')) await onAppealButton(i);
+    else if (i.isModalSubmit() && i.customId.startsWith('appeal:')) await onAppealModal(i);
     else if (i.isButton() && /^(ticket|apply):/.test(i.customId)) await onHelpdeskButton(i);
     else if (i.isModalSubmit() && /^(ticket|apply):/.test(i.customId)) await onHelpdeskModal(i);
     else if (i.isModalSubmit()) await onModal(i);
