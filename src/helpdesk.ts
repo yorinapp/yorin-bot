@@ -2,7 +2,9 @@
  * Help desk: private support tickets and staff applications.
  * - #open-a-ticket holds a panel (kept up to date by the bot) with "Open a ticket" and "Apply for staff".
  * - A ticket is a private thread in #tickets with the member and staff; either side can close it.
- * - Applications land in the staff-only #staff-applications channel with Accept / Decline buttons.
+ * - Applications land in the staff-only #staff-applications channel with Accept / Decline buttons. Accepting opens
+ *   a private chat in #tickets for the candidate and staff; the bot also DMs the candidate either way.
+ * - "Close" buttons and /close end a ticket or a candidate chat (candidate chats: staff only).
  */
 import {
   ActionRowBuilder,
@@ -16,6 +18,7 @@ import {
   TextInputStyle,
   ThreadAutoArchiveDuration,
   type ButtonInteraction,
+  type ChatInputCommandInteraction,
   type Guild,
   type GuildMember,
   type ModalSubmitInteraction,
@@ -48,6 +51,53 @@ const input = (id: string, label: string, style: TextInputStyle, opts: { require
       .setPlaceholder(opts.placeholder ?? '')
       .setMaxLength(opts.max ?? (style === TextInputStyle.Short ? 100 : 1000)),
   );
+
+/** Opens a private thread in #tickets with the member and pings staff. */
+async function openPrivateChat(guild: Guild, userId: string, name: string, message: { title: string; description: string; footer: string }, closeId: string) {
+  const parent = byName(guild, names.tickets);
+  if (!parent) return null;
+  const thread = await parent.threads.create({
+    name: name.slice(0, 90),
+    type: ChannelType.PrivateThread,
+    invitable: false,
+    autoArchiveDuration: ThreadAutoArchiveDuration.OneWeek,
+  });
+  await thread.members.add(userId);
+  const staff = staffRoleIds(guild);
+  await thread.send({
+    content: `<@${userId}> ${staff.map((id) => `<@&${id}>`).join(' ')}`,
+    embeds: [card({ title: message.title, description: message.description, color: color.indigo }).setFooter({ text: message.footer })],
+    components: [row(button(closeId, 'Close', ButtonStyle.Danger))],
+    allowedMentions: { users: [userId], roles: staff },
+  });
+  return thread;
+}
+
+/** Closes the ticket or candidate chat the interaction happened in. Shared by the Close buttons and /close. */
+async function closeChat(i: ButtonInteraction | ChatInputCommandInteraction) {
+  const thread = i.channel;
+  const ticketOwner = thread?.isThread() ? kv.get(`ticket-owner:${thread.id}`) : undefined;
+  const candidate = thread?.isThread() ? kv.get(`candidate:${thread.id}`) : undefined;
+  if (!thread?.isThread() || (!ticketOwner && !candidate)) {
+    return void (await i.reply({ content: 'Use **/close** inside a ticket or a candidate chat.', flags: MessageFlags.Ephemeral }));
+  }
+  const staff = isStaff(i.member as GuildMember);
+  if (candidate ? !staff : i.user.id !== ticketOwner && !staff) {
+    return void (await i.reply({
+      content: candidate ? 'Only staff can close a candidate chat.' : 'Only the person who opened this ticket or staff can close it.',
+      flags: MessageFlags.Ephemeral,
+    }));
+  }
+  await i.reply({
+    embeds: [card({ title: candidate ? 'Chat closed' : 'Ticket closed', description: `Closed by ${i.user}. Thanks for reaching out.`, color: color.green })],
+  });
+  if (ticketOwner) kv.set(`ticket:${ticketOwner}`, '');
+  if (candidate) kv.set(`candidate-chat:${candidate}`, '');
+  await thread.setLocked(true).catch(() => {});
+  await thread.setArchived(true).catch(() => {});
+}
+
+export const onCloseCommand = (i: ChatInputCommandInteraction) => closeChat(i);
 
 /** Keeps exactly one panel message in #open-a-ticket (edits it in place on every start). */
 export async function syncHelpdeskPanel(guild: Guild, botId: string) {
@@ -99,19 +149,7 @@ export async function onHelpdeskButton(i: ButtonInteraction) {
     ));
   }
 
-  if (kind === 'ticket' && action === 'close') {
-    const thread = i.channel;
-    if (!thread?.isThread()) return;
-    const owner = kv.get(`ticket-owner:${thread.id}`);
-    if (i.user.id !== owner && !isStaff(i.member as GuildMember)) {
-      return void (await i.reply({ content: 'Only the person who opened this ticket or staff can close it.', flags: MessageFlags.Ephemeral }));
-    }
-    await i.reply({ embeds: [card({ title: 'Ticket closed', description: `Closed by ${i.user}. Thanks for reaching out.`, color: color.green })] });
-    if (owner) kv.set(`ticket:${owner}`, '');
-    await thread.setLocked(true).catch(() => {});
-    await thread.setArchived(true).catch(() => {});
-    return;
-  }
+  if ((kind === 'ticket' || kind === 'apply') && action === 'close') return void (await closeChat(i));
 
   if (kind === 'apply' && action === 'open') {
     return void (await i.showModal(
@@ -133,17 +171,41 @@ export async function onHelpdeskButton(i: ButtonInteraction) {
     }
     const accepted = action === 'accept';
     const [embed] = i.message.embeds;
-    const updated = card({ title: embed?.title ?? 'Staff application', description: embed?.description ?? '', color: accepted ? color.green : color.red })
-      .setFields(...(embed?.fields ?? []), { name: 'Decision', value: `${accepted ? 'Accepted' : 'Declined'} by ${i.user}` });
-    await i.update({ embeds: [updated], components: [] });
+    await i.deferUpdate();
     const user = await i.client.users.fetch(target!).catch(() => null);
+    let chat = null;
+    if (accepted) {
+      chat = await openPrivateChat(
+        i.guild,
+        target!,
+        `Candidate · ${user?.username ?? target}`,
+        {
+          title: `Welcome, ${user?.displayName ?? 'candidate'}`,
+          description: [
+            'Your staff application was accepted. This chat is just you and the staff team: ask anything, and we will talk through the next steps here.',
+            '',
+            embed?.title ? `**Applied for:** ${embed.title.replace(/^Staff application · /, '')}` : '',
+          ].join('\n').trim(),
+          footer: 'Only you and staff can see this thread · staff close it with /close',
+        },
+        'apply:close',
+      ).catch(() => null);
+      if (chat) {
+        kv.set(`candidate:${chat.id}`, target!);
+        kv.set(`candidate-chat:${target}`, chat.id);
+      }
+    }
+    const decision = `${accepted ? 'Accepted' : 'Declined'} by ${i.user}${chat ? ` · chat: ${chat}` : ''}`;
+    const updated = card({ title: embed?.title ?? 'Staff application', description: embed?.description ?? '', color: accepted ? color.green : color.red })
+      .setFields(...(embed?.fields ?? []), { name: 'Decision', value: decision });
+    await i.editReply({ embeds: [updated], components: [] });
     await user
       ?.send({
         embeds: [
           card({
             title: accepted ? 'Your staff application was accepted' : 'About your staff application',
             description: accepted
-              ? 'Thank you! A member of the team will reach out to you on the Yorin server soon.'
+              ? `Thank you! We opened a private chat for you and the staff team on the Yorin server${chat ? `: ${chat}` : ''}. Say hi there.`
               : 'Thank you for offering to help. We are not adding anyone for that role right now, but you are welcome to apply again later.',
             color: accepted ? color.green : color.indigo,
           }),
@@ -159,30 +221,18 @@ export async function onHelpdeskModal(i: ModalSubmitInteraction) {
   await i.deferReply({ flags: MessageFlags.Ephemeral });
 
   if (i.customId === 'ticket:new') {
-    const parent = byName(i.guild, names.tickets);
-    if (!parent) return void (await i.editReply('Tickets are not set up on this server yet.'));
     const count = Number(kv.get('ticket:count') ?? '0') + 1;
+    const thread = await openPrivateChat(
+      i.guild,
+      i.user.id,
+      `${String(count).padStart(4, '0')} · ${field('topic')}`,
+      { title: field('topic'), description: field('details'), footer: `Ticket #${count} · only you and staff can see this thread · /close when done` },
+      'ticket:close',
+    );
+    if (!thread) return void (await i.editReply('Tickets are not set up on this server yet.'));
     kv.set('ticket:count', String(count));
-    const thread = await parent.threads.create({
-      name: `${String(count).padStart(4, '0')} · ${field('topic')}`.slice(0, 90),
-      type: ChannelType.PrivateThread,
-      invitable: false,
-      autoArchiveDuration: ThreadAutoArchiveDuration.OneWeek,
-    });
-    await thread.members.add(i.user.id);
     kv.set(`ticket:${i.user.id}`, thread.id);
     kv.set(`ticket-owner:${thread.id}`, i.user.id);
-    const staff = staffRoleIds(i.guild);
-    await thread.send({
-      content: `${i.user} ${staff.map((id) => `<@&${id}>`).join(' ')}`,
-      embeds: [
-        card({ title: field('topic'), description: field('details'), color: color.indigo }).setFooter({
-          text: `Ticket #${count} · only you and staff can see this thread`,
-        }),
-      ],
-      components: [row(button('ticket:close', 'Close ticket', ButtonStyle.Danger))],
-      allowedMentions: { users: [i.user.id], roles: staff },
-    });
     return void (await i.editReply({ embeds: [card({ title: 'Ticket opened', description: `Here it is: ${thread}`, color: color.green })] }));
   }
 
@@ -203,7 +253,7 @@ export async function onHelpdeskModal(i: ModalSubmitInteraction) {
       allowedMentions: { parse: [] },
     });
     return void (await i.editReply({
-      embeds: [card({ title: 'Application sent', description: 'Thanks for offering to help! Staff will get back to you by DM.', color: color.green })],
+      embeds: [card({ title: 'Application sent', description: 'Thanks for offering to help! Staff will look at it soon. If it is a yes, you get a private chat with the staff team here on the server, and the bot sends you a DM either way.', color: color.green })],
     }));
   }
 }
