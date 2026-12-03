@@ -21,6 +21,7 @@ import {
   type ChatInputCommandInteraction,
   type Guild,
   type GuildMember,
+  type ModalMessageModalSubmitInteraction,
   type ModalSubmitInteraction,
   type TextChannel,
 } from 'discord.js';
@@ -169,55 +170,79 @@ export async function onHelpdeskButton(i: ButtonInteraction) {
     if (!isStaff(i.member as GuildMember)) {
       return void (await i.reply({ content: 'Only staff can decide on applications.', flags: MessageFlags.Ephemeral }));
     }
-    const accepted = action === 'accept';
-    const [embed] = i.message.embeds;
-    await i.deferUpdate();
-    const user = await i.client.users.fetch(target!).catch(() => null);
-    let chat = null;
-    if (accepted) {
-      chat = await openPrivateChat(
-        i.guild,
-        target!,
-        `Candidate · ${user?.username ?? target}`,
-        {
-          title: `Welcome, ${user?.displayName ?? 'candidate'}`,
-          description: [
-            'Your staff application was accepted. This chat is just you and the staff team: ask anything, and we will talk through the next steps here.',
-            '',
-            embed?.title ? `**Applied for:** ${embed.title.replace(/^Staff application · /, '')}` : '',
-          ].join('\n').trim(),
-          footer: 'Only you and staff can see this thread · staff close it with /close',
-        },
-        'apply:close',
-      ).catch(() => null);
-      if (chat) {
-        kv.set(`candidate:${chat.id}`, target!);
-        kv.set(`candidate-chat:${target}`, chat.id);
-      }
-    }
-    const decision = `${accepted ? 'Accepted' : 'Declined'} by ${i.user}${chat ? ` · chat: ${chat}` : ''}`;
-    const updated = card({ title: embed?.title ?? 'Staff application', description: embed?.description ?? '', color: accepted ? color.green : color.red })
-      .setFields(...(embed?.fields ?? []), { name: 'Decision', value: decision });
-    await i.editReply({ embeds: [updated], components: [] });
-    await user
-      ?.send({
-        embeds: [
-          card({
-            title: accepted ? 'Your staff application was accepted' : 'About your staff application',
-            description: accepted
-              ? `Thank you! We opened a private chat for you and the staff team on the Yorin server${chat ? `: ${chat}` : ''}. Say hi there.`
-              : 'Thank you for offering to help. We are not adding anyone for that role right now, but you are welcome to apply again later.',
-            color: accepted ? color.green : color.indigo,
+    if (action === 'accept') return void (await decideApplication(i, true, target!));
+    return void (await i.showModal(
+      new ModalBuilder()
+        .setCustomId(`apply:decline:${target}`)
+        .setTitle('Decline application')
+        .addComponents(
+          input('note', 'Message to the applicant (optional)', TextInputStyle.Paragraph, {
+            required: false,
+            placeholder: 'Sent with the decline DM. Leave empty for the standard message.',
           }),
-        ],
-      })
-      .catch(() => {});
+        ),
+    ));
+  }
+}
+
+/** Records the decision on the application card, opens the candidate chat on accept, and DMs the applicant. */
+async function decideApplication(i: ButtonInteraction | ModalMessageModalSubmitInteraction, accepted: boolean, target: string, note = '') {
+  if (!i.guild) return;
+  const [embed] = i.message.embeds;
+  await i.deferUpdate();
+  const user = await i.client.users.fetch(target).catch(() => null);
+  let chat = null;
+  if (accepted) {
+    chat = await openPrivateChat(
+      i.guild,
+      target,
+      `Candidate · ${user?.username ?? target}`,
+      {
+        title: `Welcome, ${user?.displayName ?? 'candidate'}`,
+        description: [
+          'Your staff application was accepted. This chat is just you and the staff team: ask anything, and we will talk through the next steps here.',
+          '',
+          embed?.title ? `**Applied for:** ${embed.title.replace(/^Staff application · /, '')}` : '',
+        ]
+          .join('\n')
+          .trim(),
+        footer: 'Only you and staff can see this thread · staff close it with /close',
+      },
+      'apply:close',
+    ).catch(() => null);
+    if (chat) {
+      kv.set(`candidate:${chat.id}`, target);
+      kv.set(`candidate-chat:${target}`, chat.id);
+    }
+  }
+  const decision = `${accepted ? 'Accepted' : 'Declined'} by ${i.user}${chat ? ` · chat: ${chat}` : ''}`;
+  const updated = card({ title: embed?.title ?? 'Staff application', description: embed?.description ?? '', color: accepted ? color.green : color.red }).setFields(
+    ...(embed?.fields ?? []),
+    { name: 'Decision', value: decision },
+  );
+  if (note) updated.addFields({ name: 'Message sent to them', value: note });
+  await i.editReply({ embeds: [updated], components: [] });
+  const dm = card({
+    title: accepted ? 'Your staff application was accepted' : 'About your staff application',
+    description: accepted
+      ? `Thank you! We opened a private chat for you and the staff team on the Yorin server${chat ? `: ${chat}` : ''}. Say hi there.`
+      : 'Thank you for offering to help. We are not adding anyone for that role right now, but you are welcome to apply again later.',
+    color: accepted ? color.green : color.indigo,
+  });
+  if (note) dm.addFields({ name: 'A note from the team', value: note });
+  const delivered = await user?.send({ embeds: [dm] }).then(() => true, () => false);
+  if (!delivered) {
+    await i.followUp({ content: `Could not DM <@${target}> (their DMs are closed). Let them know another way.`, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
   }
 }
 
 export async function onHelpdeskModal(i: ModalSubmitInteraction) {
   if (!i.guild) return;
   const field = (id: string) => i.fields.getTextInputValue(id).trim();
+  if (i.customId.startsWith('apply:decline:')) {
+    if (!i.isFromMessage()) return;
+    return void (await decideApplication(i, false, i.customId.split(':')[2]!, field('note')));
+  }
   await i.deferReply({ flags: MessageFlags.Ephemeral });
 
   if (i.customId === 'ticket:new') {
