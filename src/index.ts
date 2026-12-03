@@ -11,6 +11,7 @@ import { label, latest, pick, repos, type App, type Release } from './releases.t
 import { watchServices } from './monitor.ts';
 import { isModCommand, mirrorStaff, modDefinitions, onAppealButton, onAppealModal, onMainMemberUpdate, onModCommand, syncAppealsServer } from './moderation.ts';
 import { onSuggestionVote } from './suggestions.ts';
+import { onJoin, onLeave } from './joins.ts';
 import { kv } from './store.ts';
 import { bytes, card, color, linkRow, links, platforms, tidyNotes, useAvatar, type PlatformKey } from './ui.ts';
 
@@ -18,7 +19,7 @@ const client = new Client({
   // GuildMembers (privileged, switched on in the Developer Portal): staff roles are mirrored to the appeals server.
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions],
   // Votes on older forum posts arrive for messages the bot has not cached.
-  partials: [Partials.Message, Partials.Reaction],
+  partials: [Partials.Message, Partials.Reaction, Partials.GuildMember],
 });
 
 const log = (...args: unknown[]) => console.log(new Date().toISOString(), ...args);
@@ -177,7 +178,11 @@ client.on(Events.ThreadCreate, async (thread, newlyCreated) => {
 
 // Inviting the bot to the appeals server sets it up right away.
 client.on(Events.GuildCreate, () => void syncAppealsServer(client).catch((e) => log('appeals server', e.message)));
-client.on(Events.GuildMemberAdd, (m) => void mirrorStaff(m).catch((e) => log('appeals roles', e.message)));
+client.on(Events.GuildMemberAdd, (m) => {
+  void mirrorStaff(m).catch((e) => log('appeals roles', e.message));
+  void onJoin(m).catch((e) => log('joins', e.message));
+});
+client.on(Events.GuildMemberRemove, (m) => void onLeave(m).catch((e) => log('joins', e.message)));
 client.on(Events.GuildMemberUpdate, (_, m) => void onMainMemberUpdate(m).catch((e) => log('appeals roles', e.message)));
 client.on(Events.MessageCreate, (m) => void onMessage(m).catch((e) => log('achievements', e.message)));
 client.on(Events.MessageReactionAdd, (r) => void onSuggestionVote(r).catch((e) => log('top suggestions', e.message)));
