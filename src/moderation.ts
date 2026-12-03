@@ -276,7 +276,6 @@ export async function onModCommand(i: ChatInputCommandInteraction) {
 
 const APPEALS_NAME = 'Yorin Appeals';
 const APPEALS_ID = process.env.APPEALS_GUILD_ID || '1578033286893015165';
-const STAFF_ROLE = 'Appeals Staff';
 const appealsGuild = (client: Client) =>
   client.guilds.cache.find((g) => g.id !== config.guildId && (g.id === APPEALS_ID || g.name === APPEALS_NAME));
 export const appealsInvite = () => kv.get('appeals:invite') || undefined;
@@ -314,10 +313,8 @@ export async function syncAppealsServer(client: Client) {
     )
     .catch(() => {});
   await guild.setDefaultMessageNotifications(GuildDefaultMessageNotifications.OnlyMentions).catch(() => {});
-  const staff =
-    guild.roles.cache.find((r) => r.name === STAFF_ROLE) ??
-    (await guild.roles.create({ name: STAFF_ROLE, color: color.amber, hoist: true, mentionable: false, reason: 'Yorin staff who answer appeals' }));
-
+  const staffRoles = await ensureStaffRoles(guild);
+  await guild.roles.cache.find((r) => r.name === 'Appeals Staff')?.delete('Replaced by mirrored Admin and Moderator roles').catch(() => {});
   let channel = guild.channels.cache.find((c) => c.name === 'appeal' && c.type === ChannelType.GuildText) as TextChannel | undefined;
   channel ??= await guild.channels.create({ name: 'appeal', type: ChannelType.GuildText, topic: 'Banned from the Yorin server? Appeal here.' });
   await channel.permissionOverwrites.edit(everyone, {
@@ -330,7 +327,9 @@ export async function syncAppealsServer(client: Client) {
     SendMessagesInThreads: true,
     AttachFiles: true,
   });
-  await channel.permissionOverwrites.edit(staff, { SendMessages: true, SendMessagesInThreads: true, ManageThreads: true, ManageMessages: true });
+  for (const role of staffRoles) {
+    await channel.permissionOverwrites.edit(role, { SendMessages: true, SendMessagesInThreads: true, ManageThreads: true, ManageMessages: true });
+  }
   for (const c of guild.channels.cache.values()) {
     if (c.id !== channel.id && 'permissionOverwrites' in c) await c.permissionOverwrites.edit(everyone, { ViewChannel: false }).catch(() => {});
   }
@@ -351,12 +350,7 @@ export async function syncAppealsServer(client: Client) {
         ].join('\n'),
       }),
     ],
-    components: [
-      row(
-        new ButtonBuilder().setCustomId('appeal:start').setLabel('Appeal').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId('appeal:staff').setLabel('I am Yorin staff').setStyle(ButtonStyle.Secondary),
-      ),
-    ],
+    components: [row(new ButtonBuilder().setCustomId('appeal:start').setLabel('Appeal').setStyle(ButtonStyle.Primary))],
   };
   const known = kv.get('appeals:panel');
   const existing = known ? await channel.messages.fetch(known).catch(() => null) : null;
@@ -369,6 +363,46 @@ export async function syncAppealsServer(client: Client) {
     const invite = await channel.createInvite({ maxAge: 0, maxUses: 0, unique: false, reason: 'Ban DMs link here' });
     kv.set('appeals:invite', invite.url);
   }
+  for (const member of (await guild.members.fetch()).values()) await mirrorStaff(member);
+}
+
+/** Admin and Moderator exist on the appeals server too, so staff are recognised (and added to threads) there. */
+async function ensureStaffRoles(guild: Guild) {
+  const specs = [
+    { name: 'Admin', color: color.gold, permissions: [PermissionFlagsBits.Administrator] },
+    { name: 'Moderator', color: color.amber, permissions: [PermissionFlagsBits.ManageThreads, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.KickMembers] },
+  ];
+  const roles = [];
+  for (const spec of specs) {
+    const role =
+      guild.roles.cache.find((r) => r.name === spec.name) ??
+      (await guild.roles.create({ ...spec, hoist: true, reason: 'Mirrors the Yorin server staff roles' }));
+    roles.push(role);
+  }
+  return roles;
+}
+
+/** Gives an appeals-server member the staff roles they hold on the main server, and takes away the ones they don't. */
+export async function mirrorStaff(member: GuildMember) {
+  if (member.user.bot || member.guild.id === config.guildId) return;
+  const guild = appealsGuild(member.client);
+  if (!guild || member.guild.id !== guild.id) return;
+  const main = await mainGuild(member.client);
+  const onMain = await main.members.fetch({ user: member.id, force: true }).catch(() => null);
+  for (const name of STAFF_ROLES) {
+    const role = guild.roles.cache.find((r) => r.name === name);
+    if (!role) continue;
+    const should = !!onMain?.roles.cache.some((r) => r.name === name);
+    if (should && !member.roles.cache.has(role.id)) await member.roles.add(role, 'Staff on the Yorin server').catch(() => {});
+    if (!should && member.roles.cache.has(role.id)) await member.roles.remove(role, 'No longer staff on the Yorin server').catch(() => {});
+  }
+}
+
+/** A role change on the main server is mirrored to the appeals server right away. */
+export async function onMainMemberUpdate(member: GuildMember) {
+  if (member.guild.id !== config.guildId) return;
+  const there = await appealsGuild(member.client)?.members.fetch({ user: member.id, force: true }).catch(() => null);
+  if (there) await mirrorStaff(there);
 }
 
 // ---------- appeals ----------
@@ -397,15 +431,6 @@ const decisionRow = (c: Case) =>
 export async function onAppealButton(i: ButtonInteraction) {
   const [, action, raw] = i.customId.split(':');
   const say = (content: string) => i.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
-
-  if (action === 'staff') {
-    if (!i.inCachedGuild()) return;
-    const ok = await mainStaff(i.client, i.user.id, PermissionFlagsBits.BanMembers);
-    if (!ok) return void (await say('Only Yorin staff can use this.'));
-    const role = i.guild.roles.cache.find((r) => r.name === STAFF_ROLE);
-    if (role) await i.member.roles.add(role, 'Verified as Yorin staff').catch(() => {});
-    return void (await say('You are set up as appeals staff: you will be added to new appeal threads.'));
-  }
 
   if (action === 'start') {
     const main = await mainGuild(i.client);
@@ -468,7 +493,7 @@ async function openAppealThread(i: ButtonInteraction, c: Case) {
   kv.set(`appeal-thread-case:${c.id}`, thread.id);
   setAppeal(c.id, 'pending');
 
-  const staff = i.guild.roles.cache.find((r) => r.name === STAFF_ROLE);
+  const staff = i.guild.roles.cache.filter((r) => STAFF_ROLES.includes(r.name)).map((r) => r.id);
   const intro = card({ title: `Your appeal · case ${c.id}`, color: color.indigo })
     .setDescription(
       [
@@ -483,10 +508,10 @@ async function openAppealThread(i: ButtonInteraction, c: Case) {
     )
     .addFields({ name: 'Banned', value: ts(c.at, 'f'), inline: true }, { name: 'Reason given', value: c.reason });
   await thread.send({
-    content: `${i.user}${staff ? ` <@&${staff.id}>` : ''}`,
+    content: `${i.user} ${staff.map((id) => `<@&${id}>`).join(' ')}`,
     embeds: [intro],
     components: [decisionRow(c)],
-    allowedMentions: { users: [i.user.id], roles: staff ? [staff.id] : [] },
+    allowedMentions: { users: [i.user.id], roles: staff },
   });
 
   // A heads-up on the main server, with a link into the thread.
