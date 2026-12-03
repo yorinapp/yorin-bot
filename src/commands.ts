@@ -18,6 +18,7 @@ import { config } from './config.ts';
 import { faqs, install, repositories, sourcesHub } from './content.ts';
 import { label, latest, pick, totalDownloads, type App, type Release } from './releases.ts';
 import { tags } from './store.ts';
+import { award } from './community.ts';
 import { bullets, bytes, card, color, linkRow, links, platforms, type PlatformKey } from './ui.ts';
 
 const platformChoices = (Object.keys(platforms) as PlatformKey[]).map((k) => ({ name: `${platforms[k].label}`, value: k }));
@@ -229,6 +230,7 @@ export async function onModal(i: ModalSubmitInteraction) {
       allowedMentions: { users: [] },
     });
     await thread.members.add(i.user.id).catch(() => {});
+    if (i.member && 'roles' in i.member && !Array.isArray(i.member.roles)) await award(i.member as never, 'bugHunter');
     await i.editReply({ embeds: [card({ title: 'Bug filed', description: `Thanks! Your report is here: ${thread}\nAdd screenshots or a screen recording in the post.`, color: color.green })] });
     return;
   }
@@ -244,6 +246,7 @@ export async function onModal(i: ModalSubmitInteraction) {
       allowedMentions: { users: [] },
     });
     await thread.members.add(i.user.id).catch(() => {});
+    if (i.member && 'roles' in i.member && !Array.isArray(i.member.roles)) await award(i.member as never, 'ideaSpark');
     await i.editReply({ embeds: [card({ title: 'Idea posted', description: `Thanks! Others can vote on it here: ${thread}`, color: color.green })] });
     return;
   }

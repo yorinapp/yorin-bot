@@ -35,6 +35,8 @@ It also:
 - **announces every release** of iOS, Android and desktop in **#releases** and **#announcements** (pinging
   *Announcements Ping* and publishing to following servers), with the notes and download buttons;
 - **greets every new #help post** with a short checklist and the `/solved` hint;
+- posts a pinned **welcome card** in every chat channel and a pinned **Read me** post in each forum (kept up to date);
+- hands out **achievement roles** (First Words, Regular at 100 messages, Storyteller at 1,000, Founding Member, Bug Hunter, Idea Spark, Helping Hand), staff excluded, and celebrates them in #levels. `LAUNCH_DATE` (YYYY-MM-DD) sets the Founding Member cut-off;
 - runs a **help desk** in #open-a-ticket: private ticket threads with staff (open and close with buttons) and staff applications that land in #staff-applications with Accept / Decline (the applicant gets a DM);
 - keeps **#install-guide** up to date: one card per platform with direct download buttons, refreshed on start and after every release;
 - shows **Watching yorin.app** as its status.
