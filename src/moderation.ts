@@ -56,6 +56,12 @@ const purge: Record<string, number> = { none: 0, '1h': 3600, '1d': 86_400, '7d':
 const reason = (o: SlashCommandBuilder) =>
   o.addStringOption((s) => s.setName('reason').setDescription('Shown to the member and in the log').setRequired(true).setMaxLength(500));
 
+function unbanDefinition() {
+  return reason(
+    new SlashCommandBuilder().setName('unban').setDescription('Lift a ban (in an appeal thread: that member)').setDefaultMemberPermissions(PermissionFlagsBits.BanMembers),
+  ).addUserOption((o) => o.setName('user').setDescription('Who (paste their user ID if they are not listed). Not needed in an appeal thread.'));
+}
+
 export const modDefinitions = [
   reason(
     new SlashCommandBuilder()
@@ -97,13 +103,7 @@ export const modDefinitions = [
       .setDescription('Also delete their recent messages')
       .addChoices({ name: 'Keep messages', value: 'none' }, { name: 'Last hour', value: '1h' }, { name: 'Last day', value: '1d' }, { name: 'Last 7 days', value: '7d' }),
   ),
-  reason(
-    new SlashCommandBuilder()
-      .setName('unban')
-      .setDescription('Lift a ban')
-      .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
-      .addUserOption((o) => o.setName('user').setDescription('Who (paste their user ID if they are not listed)').setRequired(true)) as SlashCommandBuilder,
-  ),
+  unbanDefinition(),
   new SlashCommandBuilder()
     .setName('cases')
     .setDescription("A member's moderation history")
@@ -223,12 +223,22 @@ export async function onModCommand(i: ChatInputCommandInteraction) {
   }
 
   if (i.commandName === 'unban') {
-    const user = i.options.getUser('user', true);
-    const ban = await i.guild.bans.fetch(user.id).catch(() => null);
+    if (!(await mainStaff(i.client, i.user.id, PermissionFlagsBits.BanMembers))) return void (await done('Staff only', 'You need ban rights on the Yorin server.', color.red));
+    const inThread = i.channel?.isThread() ? kv.get(`appeal-thread-user:${i.channel.id}`) : undefined;
+    const user = i.options.getUser('user') ?? (inThread ? await i.client.users.fetch(inThread).catch(() => null) : null);
+    if (!user) return void (await done('Who?', 'Pick the member, or run /unban inside their appeal thread.', color.amber));
+    const main = await mainGuild(i.client);
+    const ban = await main.bans.fetch(user.id).catch(() => null);
     if (!ban) return void (await done('Not banned', `${user} is not banned.`, color.amber));
-    await i.guild.members.unban(user.id, `${i.user.username}: ${why}`);
+    await main.members.unban(user.id, `${i.user.username}: ${why}`);
     const c = addCase({ kind: 'unban', userId: user.id, userTag: user.username, modId: i.user.id, reason: why });
-    await log(i.guild, c);
+    await log(main, c);
+    // An open appeal for this ban is closed as accepted: the member gets the news and the invite in the thread and by DM.
+    const banCase = cases(user.id).filter((x) => x.kind === 'ban').at(-1);
+    if (banCase && appeal(banCase.id)?.status === 'pending') {
+      await finishAppeal(i.client, banCase, true, i.user.id, why);
+      return void (await done(`Unbanned ${user.username}`, `Case ${c.id}. Their appeal is closed as accepted; they got the invite in the thread and by DM.`));
+    }
     return void (await done(`Unbanned ${user.username}`, `Case ${c.id}. They can rejoin with ${INVITE}`));
   }
 
@@ -364,19 +374,21 @@ export async function syncAppealsServer(client: Client) {
     kv.set('appeals:invite', invite.url);
   }
   for (const member of (await guild.members.fetch()).values()) await mirrorStaff(member);
+  await guild.commands.set([unbanDefinition()]);
 }
 
 /** Admin and Moderator exist on the appeals server too, so staff are recognised (and added to threads) there. */
 async function ensureStaffRoles(guild: Guild) {
   const specs = [
     { name: 'Admin', color: color.gold, permissions: [PermissionFlagsBits.Administrator] },
-    { name: 'Moderator', color: color.amber, permissions: [PermissionFlagsBits.ManageThreads, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.KickMembers] },
+    { name: 'Moderator', color: color.amber, permissions: [PermissionFlagsBits.ManageThreads, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.KickMembers, PermissionFlagsBits.BanMembers] },
   ];
   const roles = [];
   for (const spec of specs) {
     const role =
       guild.roles.cache.find((r) => r.name === spec.name) ??
       (await guild.roles.create({ ...spec, hoist: true, reason: 'Mirrors the Yorin server staff roles' }));
+    await role.setPermissions(spec.permissions, 'Yorin staff permissions').catch(() => {});
     roles.push(role);
   }
   return roles;
@@ -491,6 +503,7 @@ async function openAppealThread(i: ButtonInteraction, c: Case) {
   await thread.members.add(i.user.id);
   kv.set(`appeal-thread:${c.userId}`, thread.id);
   kv.set(`appeal-thread-case:${c.id}`, thread.id);
+  kv.set(`appeal-thread-user:${thread.id}`, c.userId);
   setAppeal(c.id, 'pending');
 
   const staff = i.guild.roles.cache.filter((r) => STAFF_ROLES.includes(r.name)).map((r) => r.id);
@@ -607,20 +620,35 @@ async function decide(i: ButtonInteraction | ModalMessageModalSubmitInteraction,
     const lifted = addCase({ kind: c.kind === 'ban' ? 'unban' : 'untimeout', userId: c.userId, userTag: c.userTag, modId: i.user.id, reason: `Appeal of case ${c.id} accepted` });
     await log(main, lifted);
   }
-  setAppeal(c.id, accepted ? 'accepted' : 'denied');
-  kv.set(`appeal-thread:${c.userId}`, '');
-  const decision = `${accepted ? 'Accepted' : 'Declined'} by ${i.user}`;
+  const delivered = await finishAppeal(i.client, c, accepted, i.user.id, note, i.message.id);
 
-  // The message the button was on: drop the buttons, add the decision.
+  // The message the button was on: drop the decision buttons, keep the links, add the decision.
   const [embed] = i.message.embeds;
   const updated = card({ title: embed?.title ?? `Appeal · case ${c.id}`, description: embed?.description ?? '', color: accepted ? color.green : color.red }).setFields(
     ...(embed?.fields ?? []),
-    { name: 'Decision', value: decision },
+    { name: 'Decision', value: `${accepted ? 'Accepted' : 'Declined'} by ${i.user}` },
   );
   if (note) updated.addFields({ name: 'Message to them', value: note });
   const keepLinks = i.message.components.filter((r) => 'components' in r && r.components.every((b) => 'url' in b && b.url));
   await i.editReply({ embeds: [updated], components: keepLinks as never });
+  if (!delivered) {
+    await i.followUp({
+      content: `Could not message <@${c.userId}> (closed DMs).${accepted && c.kind === 'ban' ? ` They can rejoin with ${INVITE}` : ''}`,
+      flags: MessageFlags.Ephemeral,
+      allowedMentions: { parse: [] },
+    });
+  }
+}
 
+/**
+ * Closes an appeal: the outcome goes into the member's thread (which is then locked) and to their DMs, and the
+ * staff post on the main server is marked. Returns whether the member heard about it.
+ */
+async function finishAppeal(client: Client, c: Case, accepted: boolean, byId: string, note = '', skipMessageId?: string) {
+  setAppeal(c.id, accepted ? 'accepted' : 'denied');
+  kv.set(`appeal-thread:${c.userId}`, '');
+  const main = await mainGuild(client);
+  const decision = `${accepted ? 'Accepted' : 'Declined'} by <@${byId}>`;
   const outcome = card({
     title: accepted ? 'Your appeal was accepted' : 'Your appeal was declined',
     description: accepted
@@ -631,39 +659,33 @@ async function decide(i: ButtonInteraction | ModalMessageModalSubmitInteraction,
     color: accepted ? color.green : color.indigo,
   });
   if (note) outcome.addFields({ name: 'A note from the team', value: note });
+  const rejoin = accepted && c.kind === 'ban' ? [linkRow([{ label: 'Rejoin Yorin', url: INVITE }])] : [];
 
-  // Ban appeals: post the outcome in the thread, then close it.
   const threadId = kv.get(`appeal-thread-case:${c.id}`);
-  const thread = threadId ? await i.client.channels.fetch(threadId).catch(() => null) : null;
+  const thread = threadId ? await client.channels.fetch(threadId).catch(() => null) : null;
   if (thread?.isThread()) {
-    await thread.send({ content: `<@${c.userId}>`, embeds: [outcome], allowedMentions: { users: [c.userId] } }).catch(() => {});
+    await thread.send({ content: `<@${c.userId}>`, embeds: [outcome], components: rejoin, allowedMentions: { users: [c.userId] } }).catch(() => {});
     await thread.setLocked(true).catch(() => {});
     await thread.setArchived(true).catch(() => {});
   }
-  // And mark the heads-up on the main server.
+
   const [noticeChannel, noticeId] = (kv.get(`appeal-notice:${c.id}`) ?? '').split(':');
-  if (noticeChannel && noticeId && noticeId !== i.message.id) {
-    const ch = await i.client.channels.fetch(noticeChannel).catch(() => null);
+  if (noticeChannel && noticeId && noticeId !== skipMessageId) {
+    const ch = await client.channels.fetch(noticeChannel).catch(() => null);
     const msg = ch?.isTextBased() ? await ch.messages.fetch(noticeId).catch(() => null) : null;
     const [old] = msg?.embeds ?? [];
     if (msg && old) {
+      const keepLinks = msg.components.filter((r) => 'components' in r && r.components.every((b) => 'url' in b && b.url));
       await msg
         .edit({
-          embeds: [
-            card({ title: old.title ?? `Appeal · case ${c.id}`, color: accepted ? color.green : color.red }).setFields(...old.fields, { name: 'Decision', value: decision }),
-          ],
+          embeds: [card({ title: old.title ?? `Appeal · case ${c.id}`, color: accepted ? color.green : color.red }).setFields(...old.fields, { name: 'Decision', value: decision })],
+          components: keepLinks as never,
         })
         .catch(() => {});
     }
   }
 
-  const user = await i.client.users.fetch(c.userId).catch(() => null);
-  const delivered = user ? await dm(user, { embeds: [outcome] }) : false;
-  if (!delivered && !thread) {
-    await i.followUp({
-      content: `Could not message <@${c.userId}> (closed DMs).${accepted && c.kind === 'ban' ? ` They can rejoin with ${INVITE}` : ''}`,
-      flags: MessageFlags.Ephemeral,
-      allowedMentions: { parse: [] },
-    });
-  }
+  const user = await client.users.fetch(c.userId).catch(() => null);
+  const delivered = user ? await dm(user, { embeds: [outcome], components: rejoin } as never) : false;
+  return delivered || !!thread?.isThread();
 }
