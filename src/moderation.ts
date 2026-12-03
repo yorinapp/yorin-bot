@@ -214,7 +214,7 @@ export async function onModCommand(i: ChatInputCommandInteraction) {
   }
 
   const user = i.options.getUser('member', true);
-  const member = await i.guild.members.fetch(user.id).catch(() => null);
+  const member = await i.guild.members.fetch({ user: user.id, force: true }).catch(() => null);
   if (user.id === i.user.id) return void (await done('Not on yourself', 'Pick someone else.', color.amber));
   if (user.bot) return void (await done('Not on bots', 'Manage bots from Server Settings.', color.amber));
   if (member && isStaff(member)) return void (await done('Not on staff', 'Staff are handled by the Admins, not with bot commands.', color.amber));
@@ -267,7 +267,7 @@ export async function onAppealButton(i: ButtonInteraction) {
     const active =
       c.kind === 'ban'
         ? !!(await guild.bans.fetch(c.userId).catch(() => null))
-        : ((await guild.members.fetch(c.userId).catch(() => null))?.communicationDisabledUntilTimestamp ?? 0) > Date.now();
+        : ((await guild.members.fetch({ user: c.userId, force: true }).catch(() => null))?.communicationDisabledUntilTimestamp ?? 0) > Date.now();
     if (!active) return void (await i.reply({ content: `This ${titles[c.kind].toLowerCase()} is no longer active, so there is nothing to appeal.` }));
     const prev = appeal(id);
     if (prev?.status === 'pending') return void (await i.reply({ content: 'Your appeal is with the staff. You will hear back here.' }));
@@ -378,7 +378,7 @@ async function decide(i: ButtonInteraction<'cached'> | ModalSubmitInteraction<'c
   await i.deferUpdate();
   if (accepted) {
     if (c.kind === 'ban') await i.guild.members.unban(c.userId, `Appeal accepted by ${i.user.username} (case ${c.id})`).catch(() => {});
-    else await (await i.guild.members.fetch(c.userId).catch(() => null))?.timeout(null, `Appeal accepted by ${i.user.username} (case ${c.id})`).catch(() => {});
+    else await (await i.guild.members.fetch({ user: c.userId, force: true }).catch(() => null))?.timeout(null, `Appeal accepted by ${i.user.username} (case ${c.id})`).catch(() => {});
     const lifted = addCase({
       kind: c.kind === 'ban' ? 'unban' : 'untimeout',
       userId: c.userId,
