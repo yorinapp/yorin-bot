@@ -4,6 +4,7 @@
  */
 import { ActivityType, ChannelType, Client, Events, GatewayIntentBits, MessageFlags, type ForumChannel, type Guild, type NewsChannel, type TextChannel } from 'discord.js';
 import { definitions, downloadCard, onAutocomplete, onCommand, onModal } from './commands.ts';
+import { onHelpdeskButton, onHelpdeskModal, syncHelpdeskPanel } from './helpdesk.ts';
 import { config } from './config.ts';
 import { label, latest, pick, repos, type App, type Release } from './releases.ts';
 import { kv } from './store.ts';
@@ -148,6 +149,7 @@ client.once(Events.ClientReady, async (c) => {
   await guild.commands.set(definitions);
   log(`Registered ${definitions.length} commands in ${guild.name}`);
   await syncInstallGuide(guild).catch((e) => log('install guide', e.message));
+  await syncHelpdeskPanel(guild, c.user.id).catch((e) => log('help desk', e.message));
   const tick = () => checkReleases(guild).catch((e) => log('releases', e));
   await tick();
   setInterval(tick, config.releaseInterval * 60_000);
@@ -165,6 +167,8 @@ client.on(Events.InteractionCreate, async (i) => {
   try {
     if (i.isChatInputCommand()) await onCommand(i);
     else if (i.isAutocomplete()) await onAutocomplete(i);
+    else if (i.isButton() && /^(ticket|apply):/.test(i.customId)) await onHelpdeskButton(i);
+    else if (i.isModalSubmit() && /^(ticket|apply):/.test(i.customId)) await onHelpdeskModal(i);
     else if (i.isModalSubmit()) await onModal(i);
   } catch (e) {
     log('interaction', e);
