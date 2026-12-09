@@ -35,7 +35,7 @@ export const links = {
   sidestoreHome: 'https://sidestore.io',
   sidestoreSource: 'https://raw.githubusercontent.com/yorinapp/yorin-ios/main/sidestore/yorin.json',
   nightlyRepo: 'https://github.com/yorinapp/yorin-nightly',
-  nightlySidestoreSource: 'https://raw.githubusercontent.com/yorinapp/yorin-nightly/main/sidestore/yorin-nightly.json',
+  nightlySidestoreSource: 'https://raw.githubusercontent.com/yorinapp/yorin-ios/main/sidestore/yorin.json',
   obtainium: 'https://obtainium.imranr.dev',
 } as const;
 

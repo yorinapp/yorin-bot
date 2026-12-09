@@ -140,7 +140,7 @@ export async function nightlyCard() {
       'Beta builds for testing. It is a **separate app** that installs next to the regular Yorin and keeps its own data. It updates itself and signs in to the same Yorin account. Expect bugs: report them with **/bug**.',
       '',
       '**iPhone & iPad**',
-      steps(['Set up **SideStore** (see /download ios).', 'In SideStore, add the Nightly source (button below), then install **Yorin Nightly**.']),
+      steps(['Set up **SideStore** (see /download ios).', 'In SideStore, add the Yorin source (button below) if you have not, then install **Yorin Nightly** from it.']),
       '',
       '**Android & Android TV**',
       steps(['Download the APK below (the universal build; TV uses it too).', 'Open it and allow installs from your browser or files app.']),
