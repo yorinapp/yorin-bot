@@ -20,6 +20,7 @@ saved answers, all in Yorin's colours.
 | --- | --- |
 | `/latest` | Newest version of every app, with release dates and links |
 | `/download <platform>` | Install steps for iPhone, Android, Android TV or desktop, with direct download buttons and file sizes |
+| `/nightly` | Install steps for the Yorin Nightly beta per platform, with buttons to the latest nightly (macOS: right-click › Open the first time) |
 | `/sources` | Community repository URLs (manga, anime, Aidoku, APK) with where to paste them |
 | `/faq <topic>` | Common answers (autocomplete), optionally mentioning someone |
 | `/bug <platform>` | A short form that files a tidy, tagged post in **#bug-reports** |
@@ -34,6 +35,7 @@ It also:
 
 - **announces every release** of iOS, Android and desktop in **#releases** and **#announcements** (pinging
   *Announcements Ping* and publishing to following servers), with the notes and download buttons;
+- **runs the Yorin Nightly beta**: creates the *Beta Testers* role and **#beta-releases** if missing (never renames or deletes), pins a card with Join beta / Leave beta buttons, and announces every release of `yorinapp/yorin-nightly` there only (pinging *Beta Testers*, same poll interval, nothing yet is fine). Needs *Manage Roles* and *Manage Channels*, and the bot's role above *Beta Testers*;
 - **greets every new #help post** with a short checklist and the `/solved` hint;
 - posts a pinned **welcome card** in every chat channel and a pinned **Read me** post in each forum (kept up to date);
 - hands out **achievement roles** (First Words, Regular at 100 messages, Storyteller at 1,000, Founding Member, Bug Hunter, Idea Spark, Helping Hand), staff excluded, and celebrates them in #levels. `LAUNCH_DATE` (YYYY-MM-DD) sets the Founding Member cut-off;

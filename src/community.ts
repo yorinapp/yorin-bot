@@ -146,7 +146,7 @@ const forumGuides: Record<string, { title: string; lines: string[] }> = {
   },
 };
 
-async function upsertPinned(channel: TextChannel, payload: Pick<MessageCreateOptions, 'embeds' | 'components'>) {
+export async function upsertPinned(channel: TextChannel, payload: Pick<MessageCreateOptions, 'embeds' | 'components'>) {
   const key = `intro:${channel.id}`;
   const known = kv.get(key);
   const existing = known ? await channel.messages.fetch(known).catch(() => null) : null;

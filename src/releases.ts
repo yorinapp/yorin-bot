@@ -25,7 +25,7 @@ export type Release = {
   downloads: number;
 };
 
-type GhRelease = {
+export type GhRelease = {
   id: number;
   tag_name: string;
   name: string | null;
@@ -37,11 +37,19 @@ type GhRelease = {
   assets: { name: string; size: number; download_count: number; browser_download_url: string }[];
 };
 
-async function gh<T>(path: string): Promise<T> {
+export class GhError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function gh<T>(path: string): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/vnd.github+json', 'User-Agent': 'yorin-bot' };
   if (config.githubToken) headers.Authorization = `Bearer ${config.githubToken}`;
   const res = await fetch(`https://api.github.com${path}`, { headers, signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) throw new Error(`GitHub ${path}: HTTP ${res.status}`);
+  if (!res.ok) throw new GhError(`GitHub ${path}: HTTP ${res.status}`, res.status);
   return (await res.json()) as T;
 }
 

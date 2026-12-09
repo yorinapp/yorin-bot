@@ -29,5 +29,7 @@ export const config = {
     modLog: 'mod-log',
     pingRole: 'Announcements Ping',
     solvedTag: 'Solved',
+    betaReleases: 'beta-releases',
+    betaRole: 'Beta Testers',
   },
 } as const;

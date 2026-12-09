@@ -21,6 +21,7 @@ import { kv, tags } from './store.ts';
 import { award } from './community.ts';
 import { checkServices, statusLine } from './monitor.ts';
 import { onCloseCommand } from './helpdesk.ts';
+import { nightlyCard } from './nightly.ts';
 import { sourcesMessage } from './sources.ts';
 import { bullets, bytes, card, color, linkRow, links, platforms, type PlatformKey } from './ui.ts';
 
@@ -56,6 +57,7 @@ export const definitions = [
         .addChoices({ name: 'Every platform', value: 'all' }, ...platformChoices),
     ),
   forUser(new SlashCommandBuilder().setName('sources').setDescription('Community repository URLs to paste into the app')),
+  new SlashCommandBuilder().setName('nightly').setDescription('Try the beta: how to install Yorin Nightly'),
   new SlashCommandBuilder().setName('solved').setDescription('Mark this help post as solved and close it'),
   new SlashCommandBuilder().setName('close').setDescription('Close this ticket or candidate chat'),
   new SlashCommandBuilder().setName('status').setDescription('Is everything up? Website, accounts and downloads'),
@@ -287,6 +289,10 @@ export async function onCommand(i: ChatInputCommandInteraction) {
         embeds: [card({ title: `${faq.title}`, description: faq.answer })],
         components: [linkRow([{ label: 'More answers', url: links.faq }])],
       }));
+    }
+    case 'nightly': {
+      await i.deferReply();
+      return void (await i.editReply(await nightlyCard()));
     }
     case 'sources':
       return void (await i.reply({ ...mention(i), ...sourcesMessage() }));

@@ -12,6 +12,7 @@ import { watchServices } from './monitor.ts';
 import { isModCommand, mirrorStaff, modDefinitions, onAppealButton, onAppealModal, onMainMemberUpdate, onModCommand, syncAppealsServer } from './moderation.ts';
 import { onSuggestionVote } from './suggestions.ts';
 import { onJoin, onLeave } from './joins.ts';
+import { checkNightly, onBetaButton, syncBeta } from './nightly.ts';
 import { kv } from './store.ts';
 import { bytes, card, color, linkRow, links, platforms, tidyNotes, useAvatar, type PlatformKey } from './ui.ts';
 
@@ -158,11 +159,15 @@ client.once(Events.ClientReady, async (c) => {
   await guild.roles.fetch();
   await guild.commands.set([...definitions, ...modDefinitions]);
   log(`Registered ${definitions.length + modDefinitions.length} commands in ${guild.name}`);
+  await syncBeta(guild, c.user.id).catch((e) => log('beta setup', e.message));
   await syncInstallGuide(guild).catch((e) => log('install guide', e.message));
   await syncHelpdeskPanel(guild, c.user.id).catch((e) => log('help desk', e.message));
   await syncIntros(guild).catch((e) => log('intros', e.message));
   await syncAppealsServer(c).catch((e) => log('appeals server', e.message));
-  const tick = () => checkReleases(guild).catch((e) => log('releases', e));
+  const tick = async () => {
+    await checkReleases(guild).catch((e) => log('releases', e));
+    await checkNightly(guild).catch((e) => log('nightly', e));
+  };
   await tick();
   setInterval(tick, config.releaseInterval * 60_000);
   setInterval(() => watchServices(guild).catch((e) => log('monitor', e.message)), 5 * 60_000);
@@ -194,6 +199,7 @@ client.on(Events.InteractionCreate, async (i) => {
     else if (i.isAutocomplete()) await onAutocomplete(i);
     else if (i.isButton() && i.customId.startsWith('appeal:')) await onAppealButton(i);
     else if (i.isModalSubmit() && i.customId.startsWith('appeal:')) await onAppealModal(i);
+    else if (i.isButton() && i.customId.startsWith('beta:')) await onBetaButton(i);
     else if (i.isButton() && /^(ticket|apply):/.test(i.customId)) await onHelpdeskButton(i);
     else if (i.isModalSubmit() && /^(ticket|apply):/.test(i.customId)) await onHelpdeskModal(i);
     else if (i.isModalSubmit()) await onModal(i);
