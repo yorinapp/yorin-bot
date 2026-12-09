@@ -35,7 +35,7 @@ It also:
 
 - **announces every release** of iOS, Android and desktop in **#releases** and **#announcements** (pinging
   *Announcements Ping* and publishing to following servers), with the notes and download buttons;
-- **runs the Yorin Nightly beta**: creates the *Beta Testers* role and **#beta-releases** if missing (never renames or deletes), pins a card with Join beta / Leave beta buttons, and announces every release of `yorinapp/yorin-nightly` there only (pinging *Beta Testers*, same poll interval, nothing yet is fine). Needs *Manage Roles* and *Manage Channels*, and the bot's role above *Beta Testers*;
+- **runs the Yorin Nightly beta**: uses the existing *Beta Tester* role (`BETA_ROLE_ID`), creates **#beta-releases** if missing (never renames or deletes), pins a card with Join beta / Leave beta buttons, and announces every release of `yorinapp/yorin-nightly` there only (pinging *Beta Tester*, same poll interval, nothing yet is fine). Needs *Manage Roles* and *Manage Channels*, and the bot's role above *Beta Tester*;
 - **greets every new #help post** with a short checklist and the `/solved` hint;
 - posts a pinned **welcome card** in every chat channel and a pinned **Read me** post in each forum (kept up to date);
 - hands out **achievement roles** (First Words, Regular at 100 messages, Storyteller at 1,000, Founding Member, Bug Hunter, Idea Spark, Helping Hand), staff excluded, and celebrates them in #levels. `LAUNCH_DATE` (YYYY-MM-DD) sets the Founding Member cut-off;

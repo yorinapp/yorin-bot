@@ -1,5 +1,5 @@
 /**
- * Yorin Nightly: the beta channel. Owns the "Beta Testers" role and #beta-releases (created on start if missing),
+ * Yorin Nightly: the beta channel. Owns the Beta Tester role and #beta-releases (created on start if missing),
  * the pinned opt-in card with its Join / Leave buttons, and the watcher for yorinapp/yorin-nightly releases.
  * Nightlies are announced only in #beta-releases, never in #releases or #announcements.
  */
@@ -102,6 +102,10 @@ function rows(buttons: { label: string; url: string }[]) {
 
 const sidestoreButton = { label: 'Add to SideStore', url: links.nightlySidestoreSource };
 
+/** The Beta Tester role: by ID, falling back to the name. */
+export const betaRole = (guild: Guild): Role | undefined =>
+  guild.roles.cache.get(config.betaRoleId) ?? guild.roles.cache.find((r) => r.name === config.names.betaRole);
+
 export function nightlyMessage(r: Nightly, role?: Role) {
   const embed = card({ title: r.name, url: r.url, color: color.indigo, description: tidyNotes(r.notes) || '*Fixes and improvements.*' }).addFields(
     { name: 'Version', value: `**${r.name}**`, inline: true },
@@ -171,9 +175,9 @@ async function logCreated(guild: Guild, what: string) {
     .catch(() => {});
 }
 
-/** Creates the "Beta Testers" role and #beta-releases when missing. Never renames or deletes anything. */
+/** Creates the Beta Tester role and #beta-releases when missing. Never renames or deletes anything. */
 export async function ensureBeta(guild: Guild, botId: string): Promise<{ role: Role | undefined; channel: TextChannel | undefined }> {
-  let role = guild.roles.cache.find((r) => r.name === config.names.betaRole);
+  let role = betaRole(guild);
   if (!role) {
     role = await guild.roles
       .create({ name: config.names.betaRole, mentionable: true, permissions: [], reason: 'Yorin Nightly opt-in role' })
@@ -255,7 +259,7 @@ export async function syncBeta(guild: Guild, botId: string) {
 export async function onBetaButton(i: ButtonInteraction) {
   const reply = (description: string, c: number = color.green) =>
     i.reply({ embeds: [card({ title: 'Yorin Nightly', description, color: c })], flags: MessageFlags.Ephemeral });
-  const role = i.guild?.roles.cache.find((r) => r.name === config.names.betaRole);
+  const role = i.guild ? betaRole(i.guild) : undefined;
   const member = i.member && 'roles' in i.member && !Array.isArray(i.member.roles) ? (i.member as never as GuildMember) : null;
   if (!role || !member) return void (await reply('The beta role is not set up yet. Please try again in a moment.', color.amber));
   const join = i.customId === 'beta:join';
@@ -271,7 +275,7 @@ export async function onBetaButton(i: ButtonInteraction) {
 
 // ---------- watcher ----------
 
-/** Announces new nightlies in #beta-releases only, pinging Beta Testers. Same store as the release announcer, own key. */
+/** Announces new nightlies in #beta-releases only, pinging Beta Tester. Same store as the release announcer, own key. */
 export async function checkNightly(guild: Guild) {
   let list: Nightly[];
   try {
@@ -296,7 +300,7 @@ export async function checkNightly(guild: Guild) {
     return;
   }
   const channel = guild.channels.cache.find((c) => c.name === config.names.betaReleases && c.type === ChannelType.GuildText) as TextChannel | undefined;
-  const role = guild.roles.cache.find((r) => r.name === config.names.betaRole);
+  const role = betaRole(guild);
   const lastId = Number(seen) || 0;
   // Oldest first, at most three, so a long outage does not flood the channel.
   const fresh = list.filter((r) => r.id > lastId).slice(0, 3).reverse();

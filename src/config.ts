@@ -19,6 +19,8 @@ export const config = {
     /** Optional: enables /stats. Set it as a secret in Coolify. */
     serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || undefined,
   },
+  /** The existing Beta Tester role (looked up by ID first, then by name). */
+  betaRoleId: env('BETA_ROLE_ID', '1577817369886064791'),
   /** Channel and role names in the Yorin server (looked up by name, so IDs never need configuring). */
   names: {
     releases: 'releases',
@@ -30,6 +32,6 @@ export const config = {
     pingRole: 'Announcements Ping',
     solvedTag: 'Solved',
     betaReleases: 'beta-releases',
-    betaRole: 'Beta Testers',
+    betaRole: 'Beta Tester',
   },
 } as const;
