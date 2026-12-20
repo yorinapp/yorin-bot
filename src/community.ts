@@ -20,14 +20,11 @@ import { kv } from './store.ts';
 import { bullets, card, color, links } from './ui.ts';
 
 const STAFF_ROLES = ['Admin', 'Moderator'];
-/** Members who joined before this date get Founding Member. Set LAUNCH_DATE (YYYY-MM-DD) when Yorin goes public. */
-const LAUNCH = Date.parse(process.env.LAUNCH_DATE ?? '2027-01-01');
 
 export const achievements = {
   firstWords: { role: 'First Words', title: 'First Words', text: 'sent their first message. Welcome in!' },
   regular: { role: 'Regular', title: 'Regular', text: 'has sent 100 messages. A familiar face now.' },
   storyteller: { role: 'Storyteller', title: 'Storyteller', text: 'has sent 1,000 messages. Legend.' },
-  founding: { role: 'Founding Member', title: 'Founding Member', text: 'was here before Yorin went public.' },
   bugHunter: { role: 'Bug Hunter', title: 'Bug Hunter', text: 'filed their first bug report. Thank you!' },
   ideaSpark: { role: 'Idea Spark', title: 'Idea Spark', text: 'shared their first feature idea.' },
   helper: { role: 'Helping Hand', title: 'Helping Hand', text: 'has replied in 25 help posts. Hero.' },
@@ -110,7 +107,6 @@ function achievementHint(title: string) {
       'First Words': 'say hi anywhere',
       Regular: '100 messages',
       Storyteller: '1,000 messages',
-      'Founding Member': 'join before the public launch',
       'Bug Hunter': 'file a report with /bug',
       'Idea Spark': 'post an idea with /suggest',
       'Helping Hand': 'reply in 25 help posts',
@@ -225,7 +221,6 @@ export async function onMessage(message: Message) {
   kv.set(key, String(count));
   if (count === 1) {
     await award(member, 'firstWords');
-    if ((member.joinedTimestamp ?? Infinity) < LAUNCH) await award(member, 'founding');
   }
   if (count >= 100) await award(member, 'regular');
   if (count >= 1000) await award(member, 'storyteller');
