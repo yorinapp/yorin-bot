@@ -1,7 +1,7 @@
 /** Pure giveaway and poll logic: durations, fair draws, tallies. Run with `npm test`. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bar, drawWinners, formatDuration, parseDuration, parseOptions, percent, shuffled, tally, toggleVote } from '../src/draw.ts';
+import { bar, drawWinners, keepAttachments, formatDuration, parseDuration, parseOptions, percent, shuffled, tally, toggleVote } from '../src/draw.ts';
 
 test('parseDuration reads short and long forms', () => {
   assert.equal(parseDuration('30m'), 30 * 60_000);
@@ -85,4 +85,10 @@ test('bars and percentages', () => {
   assert.equal(bar(5, 10, 10), '▰▰▰▰▰▱▱▱▱▱');
   assert.equal(bar(0, 0, 4), '▱▱▱▱');
   assert.equal(bar(3, 3, 4), '▰▰▰▰');
+});
+
+test('keepAttachments lists every existing attachment and sends no files', () => {
+  const payload = keepAttachments(new Map([['1', { id: '1' }], ['2', { id: '2' }]]).values(), { embeds: [], components: [] });
+  assert.deepEqual(payload.attachments, [{ id: '1' }, { id: '2' }]);
+  assert.ok(!('files' in payload));
 });

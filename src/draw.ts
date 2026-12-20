@@ -126,3 +126,9 @@ export const clip = (text: string, max: number) => (text.length > max ? `${text.
 
 /** Keycap emoji for 1–10. */
 export const keycap = (n: number) => ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'][n] ?? `${n + 1}`;
+
+/**
+ * An edit payload that keeps every attachment already on the message (`attachments: [...]`, no `files`). Used for
+ * polls, whose option images are plain attachments: the embed never points at them with attachment://.
+ */
+export const keepAttachments = <A, T extends object>(existing: Iterable<A>, payload: T) => ({ ...payload, attachments: [...existing] });

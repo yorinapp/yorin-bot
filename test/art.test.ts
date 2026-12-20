@@ -1,7 +1,7 @@
 /** Generated images: the SVG is well-formed, escapes user text and renders to PNG with the bundled fonts. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clean, fitText, giveawayBannerSvg, gridLayout, imageSize, isNitro, nitroLength, pollGridSvg, pollResultsSvg, renderPng, wrap } from '../src/art.ts';
+import { clean, fitText, giveawayBannerSvg, imageSize, isNitro, nitroLength, numberedImageSvg, pollResultsSvg, renderPng, wrap } from '../src/art.ts';
 
 const ends = Date.UTC(2026, 11, 27, 18);
 const isPng = (b: Buffer) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
@@ -36,20 +36,23 @@ test('headlines wrap into at most two lines and never start with a separator', (
   assert.equal(clean('**Nitro** <:yorin:123> 🎁'), 'Nitro');
 });
 
-test('grid layout: wide strips stack, phone shots sit side by side', () => {
-  assert.equal(gridLayout([{ width: 1170, height: 250 }, { width: 1170, height: 250 }, { width: 1170, height: 250 }]).cols, 1);
-  assert.equal(gridLayout([{ width: 1170, height: 2532 }, { width: 1170, height: 2532 }, { width: 1170, height: 2532 }]).cols, 3);
-  assert.equal(gridLayout(Array.from({ length: 4 }, () => ({ width: 1600, height: 1000 }))).cols, 2);
+test('numbered option image keeps the image size (capped at 1600 wide) and shows number and name', () => {
+  const svg = numberedImageSvg({ href: 'data:image/png;base64,AA==', width: 1200, height: 620 }, 1, 'Compact <dock>');
+  assert.match(svg, /^<svg [^>]*width="1200" height="620"/);
+  assert.match(svg, />2</);
+  assert.match(svg, /Compact &lt;dock&gt;/);
+  assert.match(numberedImageSvg({ href: 'x', width: 3200, height: 1600 }, 0, ''), /width="1600" height="800"/);
 });
 
-test('renders the banners, a poll grid and results to PNG', () => {
+test('renders the banners, a numbered option image and results to PNG', () => {
   const nitro = renderPng(giveawayBannerSvg({ prize: 'Discord Nitro · 1 month', winners: 1, endsAt: ends, style: 'nitro' }));
   assert.ok(isPng(nitro));
   assert.deepEqual(imageSize(nitro), { width: 1200, height: 480 });
   const tile = renderPng('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><rect width="300" height="100" fill="#FFC27A"/></svg>');
   const href = `data:image/png;base64,${tile.toString('base64')}`;
-  const grid = renderPng(pollGridSvg([{ href, width: 300, height: 100 }, { href, width: 300, height: 100 }], ['One', 'Two']));
-  assert.ok(isPng(grid));
+  const option = renderPng(numberedImageSvg({ href, width: 300, height: 100 }, 0, 'One'));
+  assert.ok(isPng(option));
+  assert.deepEqual(imageSize(option), { width: 300, height: 100 });
   const results = renderPng(pollResultsSvg({ id: 1, question: 'Which navbar?', options: ['A', 'B', 'C'], counts: [3, 1, 0], winners: [0], voters: 4 }));
   assert.ok(isPng(results));
 });

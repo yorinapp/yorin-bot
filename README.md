@@ -71,8 +71,9 @@ already won only come back if nobody else is left), `cancel id` ends without win
 **#polls** with 2 to 10 options, written as `a | b | c` or one per field. Up to 5 options vote with buttons
 (1️⃣ Floating pill…), more with a menu plus **Remove my vote**. One choice per member by default (press another
 to change, the same to take it back); `multiple` allows several. Results show live as bars in the card, or only at
-the end (`results: Only when it ends`). One image is shown as it is; several (one per option) become a numbered
-grid with the option names, laid out by their shape (wide screenshots stack, phone shots sit side by side).
+the end (`results: Only when it ends`). Images are posted as plain attachments, so Discord shows them large and
+opens them full size: one image as it is, several (one per option) each with its number and option name in a
+badge in the corner. Edits (votes, `/poll edit`, the end) keep them untouched.
 Example: `/poll create question: Which navbar do you like? options: Floating pill | Rounded tabs | Classic bar`
 with the three screenshots as `image`, `image2`, `image3`.
 
@@ -129,7 +130,7 @@ src/store.ts      SQLite (node:sqlite) for tags, memory, giveaways and polls
 src/giveaways.ts  /giveaway, the Join button, timers and winner draws
 src/polls.ts      /poll, voting buttons and menus, live and final results
 src/channels.ts   the read-only #giveaways / #polls setup and staff checks
-src/art.ts        generated images: banners, poll grids and result charts (SVG → PNG with resvg)
+src/art.ts        generated images: banners, numbered poll images and result charts (SVG → PNG with resvg)
 src/draw.ts       pure logic: durations, fair draws, vote tallies (tested in test/)
 fonts/            Outfit and Inter (SIL OFL) for the generated images
 src/config.ts     environment and channel names

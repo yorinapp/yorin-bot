@@ -22,7 +22,6 @@ import {
   type Client,
   type Guild,
   type GuildMember,
-  type Message,
   type SlashCommandIntegerOption,
   type TextChannel,
 } from 'discord.js';
@@ -129,18 +128,39 @@ function readImage(g: Giveaway) {
   }
 }
 
-/** The banner PNG for a giveaway (falls back to no image if the staff's image cannot be drawn). */
-export function banner(g: Pick<Giveaway, 'id' | 'prize' | 'winners' | 'endsAt' | 'style' | 'imageFile'>): AttachmentBuilder {
-  const base = { prize: g.prize, winners: g.winners, endsAt: g.endsAt, style: g.style };
-  let png: Buffer;
-  try {
-    png = renderPng(giveawayBannerSvg({ ...base, image: readImage(g as Giveaway) }));
-  } catch (e) {
-    log('giveaway banner', (e as Error).message);
-    png = renderPng(giveawayBannerSvg(base));
+/**
+ * The banner PNG for a giveaway (falls back to no image if the staff's image cannot be drawn). Rendered once and
+ * cached under DATA_DIR/media; `fresh` redraws it after an edit.
+ */
+export function banner(g: Pick<Giveaway, 'id' | 'prize' | 'winners' | 'endsAt' | 'style' | 'imageFile'>, fresh = false): AttachmentBuilder {
+  const cached = join(mediaDir, `giveaway-${g.id}-banner.png`);
+  let png: Buffer | undefined;
+  if (!fresh) {
+    try {
+      png = readFileSync(cached);
+    } catch {}
+  }
+  if (!png) {
+    const base = { prize: g.prize, winners: g.winners, endsAt: g.endsAt, style: g.style };
+    try {
+      png = renderPng(giveawayBannerSvg({ ...base, image: readImage(g as Giveaway) }));
+    } catch (e) {
+      log('giveaway banner', (e as Error).message);
+      png = renderPng(giveawayBannerSvg(base));
+    }
+    try {
+      writeFileSync(cached, png);
+    } catch {}
   }
   return new AttachmentBuilder(png, { name: bannerName(g as Giveaway) });
 }
+
+/**
+ * Every edit re-uploads the banner with the card. An embed's attachment://name only resolves against files sent in
+ * the same request: on an edit that merely keeps the old attachment, Discord drops the embed image (seen with polls).
+ * Sending the file again and `attachments: []` (drop the old copy) is the path the first post already uses.
+ */
+export const giveawayEdit = (g: Giveaway, fresh = false) => ({ ...giveawayMessage(g), files: [banner(g, fresh)], attachments: [] });
 
 export function giveawayMessage(g: Giveaway) {
   const nitro = g.style === 'nitro';
@@ -206,22 +226,19 @@ function refreshSoon(id: number) {
       const g = store.get(id);
       if (!g) return;
       const message = await fetchMessage(g);
-      if (message) await message.edit(keep(message, giveawayMessage(g))).catch((e) => log('giveaway refresh', e.message));
+      if (message) await message.edit(giveawayEdit(g)).catch((e) => log('giveaway refresh', e.message));
     }, 3_000),
   );
 }
 
-async function refreshNow(g: Giveaway, files?: AttachmentBuilder[]) {
+async function refreshNow(g: Giveaway, redraw = false) {
   const t = pending.get(g.id);
   if (t) clearTimeout(t), pending.delete(g.id);
   const message = await fetchMessage(g);
   if (!message) return false;
-  await message.edit(files ? { ...giveawayMessage(g), files, attachments: [] } : keep(message, giveawayMessage(g)));
+  await message.edit(giveawayEdit(g, redraw));
   return true;
 }
-
-/** Edits keep the banner already on the message (the embed points at it with attachment://). */
-const keep = <T extends object>(message: Message, payload: T) => ({ ...payload, attachments: [...message.attachments.values()] });
 
 /** Winners in random order among entrants still in the server and holding the required role. */
 async function pickWinners(guild: Guild, g: Giveaway, count: number, exclude: string[] = []) {
@@ -388,7 +405,7 @@ export async function onGiveawayCommand(i: ChatInputCommandInteraction) {
       if (saved === 'bad') return void (await done('Check the image', 'Attach a PNG, JPEG, GIF or WebP image under 10 MB.', color.amber));
       g.imageFile = saved;
     }
-    const sent = await channel.send({ ...giveawayMessage(g), files: [banner(g)] });
+    const sent = await channel.send({ ...giveawayMessage(g), files: [banner(g, true)] });
     g.messageId = sent.id;
     store.put(g);
     log(`giveaway ${id}: ${prize}, ends in ${formatDuration(duration)}`);
@@ -436,7 +453,7 @@ export async function onGiveawayCommand(i: ChatInputCommandInteraction) {
     g.entrants = store.get(g.id)!.entrants;
     store.put(g);
     const redraw = !!(prize || endsIn || winners || style || attachment);
-    const ok = await refreshNow(g, redraw ? [banner(g)] : undefined).catch((e) => (log('giveaway edit', e.message), false));
+    const ok = await refreshNow(g, redraw).catch((e) => (log('giveaway edit', e.message), false));
     return void (await done(`Giveaway #${g.id} updated`, ok ? `Saved. [Open it](${messageUrl(g.guildId, g.channelId, g.messageId)})` : 'Saved, but I could not edit the message (was it deleted?).'));
   }
 

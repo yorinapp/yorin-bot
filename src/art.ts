@@ -1,6 +1,6 @@
 /**
- * Generated images: giveaway banners (Yorin and a Nitro-style preset), the numbered option grid for polls and the
- * final poll results. Built as SVG (pure functions, unit-tested) and rendered to PNG with resvg and the bundled
+ * Generated images: giveaway banners (Yorin and a Nitro-style preset), numbered poll option images and the final
+ * poll results. Built as SVG (pure functions, unit-tested) and rendered to PNG with resvg and the bundled
  * fonts in fonts/ (Outfit and Inter, SIL OFL), so the output looks the same on every host, including Alpine.
  * All artwork is original: shapes, gradients and text only, no third-party logos.
  */
@@ -272,44 +272,28 @@ export function giveawayBannerSvg(input: BannerInput): string {
 
 export type PollImage = { href: string; width: number; height: number };
 
-/** Lays N option images out on a grid: wide strips stack, landscape shots go 2–3 across, phone shots sit side by side. */
-export function gridLayout(images: { width: number; height: number }[], canvas = 1200, pad = 28) {
-  const n = images.length;
-  const aspects = images.map((i) => (i.width > 0 && i.height > 0 ? i.width / i.height : 1.5));
-  const aspect = Math.min(4, Math.max(0.45, aspects.reduce((a, b) => a + b, 0) / Math.max(1, n)));
-  const cols = n <= 1 ? 1 : aspect >= 2.2 ? 1 : aspect >= 1.1 ? (n === 4 ? 2 : Math.min(n, 3)) : n <= 5 ? n : Math.ceil(n / 2);
-  const rows = Math.ceil(n / cols);
-  const cellW = (canvas - pad * (cols + 1)) / cols;
-  const imageH = Math.round(Math.min(cellW / aspect, 700));
-  const labelH = 64;
-  const cellH = imageH + labelH;
-  return { cols, rows, cellW, imageH, cellH, pad, width: canvas, height: pad + rows * (cellH + pad) };
-}
-
-/** The numbered option grid for a poll (one image per option). */
-export function pollGridSvg(images: PollImage[], labels: string[]): string {
-  const g = gridLayout(images);
-  let cells = '';
-  images.forEach((img, n) => {
-    const col = n % g.cols;
-    const row = Math.floor(n / g.cols);
-    const x = g.pad + col * (g.cellW + g.pad);
-    const y = g.pad + row * (g.cellH + g.pad);
-    const label = fitLine(clean(labels[n] ?? '') || `Option ${n + 1}`, 26, g.cellW - 84);
-    cells += `
-    <clipPath id="c${n}"><rect x="${x}" y="${y}" width="${g.cellW}" height="${g.imageH}" rx="20"/></clipPath>
-    <rect x="${x}" y="${y}" width="${g.cellW}" height="${g.cellH}" rx="20" fill="#1A1B4A"/>
-    <rect x="${x}" y="${y}" width="${g.cellW}" height="${g.imageH}" rx="20" fill="#0B0C26"/>
-    <image href="${esc(img.href)}" x="${x + 10}" y="${y + 10}" width="${g.cellW - 20}" height="${g.imageH - 20}" preserveAspectRatio="xMidYMid meet" clip-path="url(#c${n})"/>
-    <rect x="${x}" y="${y}" width="${g.cellW}" height="${g.cellH}" rx="20" fill="none" stroke="#7C83FF" stroke-opacity="0.35" stroke-width="2"/>
-    <circle cx="${x + 38}" cy="${y + g.imageH + 32}" r="21" fill="#FFC27A"/>
-    <text x="${x + 38}" y="${y + g.imageH + 41}" text-anchor="middle" ${font.display} font-size="25" fill="#1A1433">${n + 1}</text>
-    <text x="${x + 70}" y="${y + g.imageH + 41}" ${font.bold} font-size="26" fill="#F3EAD3">${esc(label)}</text>`;
-  });
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${g.width}" height="${g.height}" viewBox="0 0 ${g.width} ${g.height}">
-  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B0C26"/><stop offset="1" stop-color="#1E1F55"/></linearGradient></defs>
-  <rect width="${g.width}" height="${g.height}" fill="url(#bg)"/>
-  ${cells}
+/**
+ * One option image at full size (at most 1600 px wide) with its number and option name in a badge in the top-left
+ * corner, so a gallery of separate attachments still reads as 1, 2, 3.
+ */
+export function numberedImageSvg(img: PollImage, n: number, label: string): string {
+  const w0 = img.width > 0 ? img.width : 1200;
+  const h0 = img.height > 0 ? img.height : 800;
+  const scale = Math.min(1, 1600 / w0);
+  const W = Math.round(w0 * scale);
+  const H = Math.round(h0 * scale);
+  const u = Math.max(0.6, Math.min(1.6, Math.min(W, H * 2) / 1000));
+  const r = Math.round(30 * u);
+  const m = Math.round(22 * u);
+  const fs = Math.round(28 * u);
+  const text = fitLine(clean(label), fs, Math.max(0, W * 0.6 - r * 2));
+  const pillW = text ? Math.round(r * 2 + 22 * u + textWidth(text, fs) + 26 * u) : r * 2;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+  <image href="${esc(img.href)}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="xMidYMid meet"/>
+  <rect x="${m}" y="${m}" width="${pillW}" height="${r * 2}" rx="${r}" fill="#0B0C26" fill-opacity="0.82" stroke="#FFC27A" stroke-opacity="0.9" stroke-width="${Math.max(2, Math.round(2 * u))}"/>
+  <circle cx="${m + r}" cy="${m + r}" r="${r - Math.round(4 * u)}" fill="#FFC27A"/>
+  <text x="${m + r}" y="${m + r + Math.round(fs * 0.36)}" text-anchor="middle" ${font.display} font-size="${fs}" fill="#1A1433">${n + 1}</text>
+  ${text ? `<text x="${m + r * 2 + Math.round(12 * u)}" y="${m + r + Math.round(fs * 0.36)}" ${font.bold} font-size="${fs}" fill="#FFF8EA">${esc(text)}</text>` : ''}
 </svg>`;
 }
 

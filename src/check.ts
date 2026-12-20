@@ -4,8 +4,8 @@ process.env.DATA_DIR ??= './data';
 const { definitions } = await import('./commands.ts');
 const { latest, label, pick } = await import('./releases.ts');
 const { latestNightly, nightlyCard, nightlyMessage, parseNightly } = await import('./nightly.ts');
-const { giveawayDefinitions, giveawayMessage, banner } = await import('./giveaways.ts');
-const { pollDefinitions, pollMessage } = await import('./polls.ts');
+const { giveawayDefinitions, giveawayMessage, giveawayEdit, banner } = await import('./giveaways.ts');
+const { pollDefinitions, pollMessage, pollEdit } = await import('./polls.ts');
 if (!definitions.some((d) => d.name === 'nightly')) throw new Error('/nightly is not registered');
 const all = [...definitions, ...giveawayDefinitions, ...pollDefinitions];
 console.log(`${all.length} commands: ${all.map((d) => '/' + d.name).join(' ')}`);
@@ -16,7 +16,11 @@ for (const status of ['running', 'ended', 'cancelled'] as const) {
   const m = giveawayMessage({ ...g, status, winnerIds: status === 'ended' ? ['5'] : [] });
   m.embeds.map((e) => e.toJSON()), m.components.map((c) => c.toJSON());
 }
-console.log(`giveaway: cards build, banner ${banner(g).name} renders`);
+// Edits re-upload the banner the embed points at (attachment:// only resolves against files in the same request).
+const ge = giveawayEdit(g);
+if (ge.files.length !== 1 || ge.files[0]!.name !== 'giveaway-1.png' || ge.attachments.length) throw new Error('giveaway edit must re-send its banner');
+if (ge.embeds[0]!.toJSON().image?.url !== 'attachment://giveaway-1.png') throw new Error('giveaway embed must point at the re-sent banner');
+console.log(`giveaway: cards build, banner ${banner(g).name} renders, edits re-send it`);
 const p = { id: 1, guildId: '1', channelId: '2', messageId: '3', hostId: '4', question: 'Which navbar do you like?', multi: false, live: true, votes: { a: [0], b: [1], c: [0] }, status: 'running' as const, createdAt: Date.now() };
 for (const options of [['Floating pill', 'Rounded tabs', 'Classic bar'], Array.from({ length: 10 }, (_, n) => `Option ${n + 1}`)]) {
   for (const status of ['running', 'ended'] as const) {
@@ -24,7 +28,12 @@ for (const options of [['Floating pill', 'Rounded tabs', 'Classic bar'], Array.f
     m.embeds.map((e) => e.toJSON()), m.components.map((c) => c.toJSON());
   }
 }
-console.log('poll: cards build (buttons and menu, live, hidden and final)');
+// Edits keep the option images: no files, every existing attachment listed, no attachment:// in the embed.
+const existing = [{ id: 'a1', name: 'poll-1-1.png' }, { id: 'a2', name: 'poll-1-2.png' }];
+const pe = pollEdit({ ...p, options: ['A', 'B'], images: 2 }, existing as never);
+if ('files' in pe || pe.attachments.length !== 2) throw new Error('poll edit must keep its attachments');
+if (JSON.stringify(pe.embeds.map((e) => e.toJSON())).includes('attachment://')) throw new Error('poll embed must not reference attachments');
+console.log('poll: cards build (buttons and menu, live, hidden and final), edits keep the images');
 for (const app of ['ios', 'android', 'desktop'] as const) {
   try {
     const r = await latest(app);

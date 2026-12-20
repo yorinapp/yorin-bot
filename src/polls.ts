@@ -1,7 +1,8 @@
 /**
  * Polls in #polls (created if missing, read-only for members: they vote with buttons or a menu).
- * Staff run them with /poll create · list · edit · end. A poll has 2–10 options, optional images (one combined
- * image, or one per option, laid out as a numbered grid), one or several choices per member, live or hidden results
+ * Staff run them with /poll create · list · edit · end. A poll has 2–10 options, optional images (one image, or one
+ * per option with its number burned in, posted as plain attachments so Discord shows them as a large gallery),
+ * one or several choices per member, live or hidden results
  * and an optional deadline that survives restarts. At the end the card shows the final bars and the winner, and a
  * results chart is posted under it.
  */
@@ -25,9 +26,9 @@ import {
   type StringSelectMenuInteraction,
   type TextChannel,
 } from 'discord.js';
-import { dataUri, imageSize, pollGridSvg, pollResultsSvg, renderPng } from './art.ts';
+import { dataUri, imageSize, numberedImageSvg, pollResultsSvg, renderPng } from './art.ts';
 import { download, ensureReadOnlyChannel, isStaffMember, messageUrl } from './channels.ts';
-import { bar, clip, keycap, parseDuration, parseOptions, percent, tally, toggleVote } from './draw.ts';
+import { bar, clip, keepAttachments, keycap, parseDuration, parseOptions, percent, tally, toggleVote } from './draw.ts';
 import { records } from './store.ts';
 import { card, color } from './ui.ts';
 
@@ -52,8 +53,8 @@ export type Poll = {
   /** User id → chosen option indexes. */
   votes: Record<string, number[]>;
   status: 'running' | 'ended';
-  /** The attachment name of the poll image on the message, if any. */
-  image?: string;
+  /** How many images are attached to the message (plain attachments, kept on every edit). */
+  images?: number;
   createdAt: number;
   endedAt?: number;
 };
@@ -77,7 +78,7 @@ const create = new SlashCommandBuilder()
       .addStringOption((o) => o.setName('options').setDescription('Options split by |, e.g. Floating pill | Rounded tabs | Classic bar').setMaxLength(1000));
     for (let n = 1; n <= 10; n++) s.addStringOption((o) => o.setName(`option${n}`).setDescription(`Option ${n}`).setMaxLength(100));
     s.addAttachmentOption((o) => o.setName('image').setDescription('One image for the poll, or the image of option 1'));
-    for (let n = 2; n <= 5; n++) s.addAttachmentOption((o) => o.setName(`image${n}`).setDescription(`The image of option ${n} (images are shown as a numbered grid)`));
+    for (let n = 2; n <= 5; n++) s.addAttachmentOption((o) => o.setName(`image${n}`).setDescription(`The image of option ${n} (each image is posted numbered)`));
     return s
       .addStringOption((o) => o.setName('duration').setDescription('How long it runs, e.g. 1d or 12h (default: until /poll end)').setMaxLength(32))
       .addBooleanOption((o) => o.setName('multiple').setDescription('Members may pick several options (default: one)'))
@@ -141,7 +142,7 @@ export function pollMessage(p: Poll) {
   const embed = card({ title: `📊 ${clip(p.question, 240)}`, color: final ? color.green : color.indigo })
     .setDescription(`${text}\n\n${meta.join('\n')}`.slice(0, 4096))
     .setFooter({ text: `Poll #${p.id}${final ? ' · final results' : ''}` });
-  if (p.image) embed.setImage(`attachment://${p.image}`);
+  // No embed image: the option images are plain attachments (a big gallery), which every edit keeps as they are.
 
   const components: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [];
   if (!final) {
@@ -180,8 +181,9 @@ async function fetchMessage(p: Poll) {
   return channel ? await channel.messages.fetch(p.messageId).catch(() => null) : null;
 }
 
-/** Edits keep the image already on the message (the embed points at it with attachment://). */
-const keep = <T extends object>(message: Message, payload: T) => ({ ...payload, attachments: [...message.attachments.values()] });
+/** Edits send no files and list every existing attachment, so the option images stay. */
+export const pollEdit = (p: Poll, existing: Iterable<Attachment>) => keepAttachments(existing, pollMessage(p));
+const keep = (message: Message, p: Poll) => pollEdit(p, message.attachments.values());
 
 /** Live bars: the card is edited at most every 2.5 seconds while people vote. */
 function refreshSoon(id: number) {
@@ -193,7 +195,7 @@ function refreshSoon(id: number) {
       const p = store.get(id);
       if (!p) return;
       const message = await fetchMessage(p);
-      if (message) await message.edit(keep(message, pollMessage(p))).catch((e) => log('poll refresh', e.message));
+      if (message) await message.edit(keep(message, p)).catch((e) => log('poll refresh', e.message));
     }, 2_500),
   );
 }
@@ -207,7 +209,7 @@ export async function endPoll(id: number) {
   const t = pending.get(id);
   if (t) clearTimeout(t), pending.delete(id);
   const message = await fetchMessage(p);
-  if (message) await message.edit(keep(message, pollMessage(p))).catch((e) => log('poll end edit', e.message));
+  if (message) await message.edit(keep(message, p)).catch((e) => log('poll end edit', e.message));
   const result = tally(p.votes, p.options.length);
   log(`poll ${p.id}: ended, ${result.voters} voter(s)`);
   const name = `poll-${p.id}-results.png`;
@@ -273,18 +275,23 @@ export async function onPollComponent(i: ButtonInteraction | StringSelectMenuInt
 const imageNames = ['image', 'image2', 'image3', 'image4', 'image5'];
 const extOf = (a: Attachment) => (/\.(png|jpe?g|gif|webp)$/i.exec(a.name)?.[1]?.toLowerCase() ?? (a.contentType?.split('/')[1] || 'png')).replace('jpeg', 'jpg');
 
-/** One image is posted as it is; several become a numbered grid matching the options. */
-async function pollImage(id: number, attachments: Attachment[], options: string[]): Promise<AttachmentBuilder | 'bad' | undefined> {
-  if (!attachments.length) return undefined;
+/** One image is posted as it is; several are posted separately, each with its option number and name burned in. */
+async function pollImages(id: number, attachments: Attachment[], options: string[]): Promise<AttachmentBuilder[] | 'bad'> {
+  if (!attachments.length) return [];
   if (attachments.some((a) => !a.contentType?.startsWith('image/'))) return 'bad';
   const files = await Promise.all(attachments.map((a) => download(a.url)));
   if (files.some((f) => !f)) return 'bad';
-  if (files.length === 1) return new AttachmentBuilder(Buffer.from(files[0]!.bytes), { name: `poll-${id}.${extOf(attachments[0]!)}` });
-  const images = files.map((f, n) => {
+  if (files.length === 1) return [new AttachmentBuilder(Buffer.from(files[0]!.bytes), { name: `poll-${id}.${extOf(attachments[0]!)}` })];
+  return files.map((f, n) => {
     const size = imageSize(f!.bytes);
-    return { href: dataUri(f!.bytes, f!.type), width: size.width || attachments[n]!.width || 0, height: size.height || attachments[n]!.height || 0 };
+    const img = { href: dataUri(f!.bytes, f!.type), width: size.width || attachments[n]!.width || 0, height: size.height || attachments[n]!.height || 0 };
+    try {
+      return new AttachmentBuilder(renderPng(numberedImageSvg(img, n, options[n] ?? '')), { name: `poll-${id}-${n + 1}.png` });
+    } catch (e) {
+      log('poll image', (e as Error).message);
+      return new AttachmentBuilder(Buffer.from(f!.bytes), { name: `poll-${id}-${n + 1}.${extOf(attachments[n]!)}` });
+    }
   });
-  return new AttachmentBuilder(renderPng(pollGridSvg(images, images.map((_, n) => options[n] ?? `Image ${n + 1}`))), { name: `poll-${id}.png` });
 }
 
 export async function onPollCommand(i: ChatInputCommandInteraction) {
@@ -311,8 +318,8 @@ export async function onPollCommand(i: ChatInputCommandInteraction) {
     if (!channel) return void (await done('No #polls', 'I could not find or create #polls. Check that I can manage channels.', color.red));
     const id = store.nextId();
     const attachments = imageNames.map((n) => i.options.getAttachment(n)).filter((a): a is Attachment => !!a);
-    const image = await pollImage(id, attachments, options).catch((e) => (log('poll image', e.message), 'bad' as const));
-    if (image === 'bad') return void (await done('Check the images', 'Attach PNG, JPEG, GIF or WebP images under 10 MB each.', color.amber));
+    const images = await pollImages(id, attachments, options).catch((e) => (log('poll image', e.message), 'bad' as const));
+    if (images === 'bad') return void (await done('Check the images', 'Attach PNG, JPEG, GIF or WebP images under 10 MB each.', color.amber));
     const p: Poll = {
       id,
       guildId: i.guildId,
@@ -326,10 +333,10 @@ export async function onPollCommand(i: ChatInputCommandInteraction) {
       endsAt: duration ? Date.now() + duration : undefined,
       votes: {},
       status: 'running',
-      image: image?.name ?? undefined,
+      images: images.length || undefined,
       createdAt: Date.now(),
     };
-    const sent = await channel.send({ ...pollMessage(p), files: image ? [image] : [] });
+    const sent = await channel.send({ ...pollMessage(p), files: images });
     p.messageId = sent.id;
     store.put(p);
     log(`poll ${id}: ${question} (${options.length} options)`);
@@ -372,7 +379,7 @@ export async function onPollCommand(i: ChatInputCommandInteraction) {
     fresh.endsAt = endsAt;
     store.put(fresh);
     const message = await fetchMessage(fresh);
-    const ok = message ? await message.edit(keep(message, pollMessage(fresh))).then(() => true, (e) => (log('poll edit', e.message), false)) : false;
+    const ok = message ? await message.edit(keep(message, fresh)).then(() => true, (e) => (log('poll edit', e.message), false)) : false;
     return void (await done(`Poll #${p.id} updated`, ok ? `Saved. [Open it](${messageUrl(p.guildId, p.channelId, p.messageId)})` : 'Saved, but I could not edit the message (was it deleted?).'));
   }
 
