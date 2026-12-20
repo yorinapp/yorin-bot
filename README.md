@@ -67,13 +67,15 @@ already won only come back if nobody else is left), `cancel id` ends without win
 
 ### Polls
 
-`/poll create question [options] [option1…option10] [image…image5] [duration] [multiple] [results]` posts a poll in
+`/poll create question [options] [option1…option10] [image…image5] [layout] [duration] [multiple] [results]` posts a poll in
 **#polls** with 2 to 10 options, written as `a | b | c` or one per field. Up to 5 options vote with buttons
 (1️⃣ Floating pill…), more with a menu plus **Remove my vote**. One choice per member by default (press another
 to change, the same to take it back); `multiple` allows several. Results show live as bars in the card, or only at
 the end (`results: Only when it ends`). Images are posted as plain attachments, so Discord shows them large and
 opens them full size: one image as it is, several (one per option) each with its number and option name in a
-badge in the corner. Edits (votes, `/poll edit`, the end) keep them untouched.
+badge in the corner, or with `layout: One combined image` as one big numbered grid (1800 px wide; 2–3 wide
+shots stack full width, more go 2 or 3 across; scaled to stay under 4000 px and 10 MB). Edits (votes,
+`/poll edit`, the end) keep them untouched.
 Example: `/poll create question: Which navbar do you like? options: Floating pill | Rounded tabs | Classic bar`
 with the three screenshots as `image`, `image2`, `image3`.
 

@@ -1,7 +1,7 @@
 /** Generated images: the SVG is well-formed, escapes user text and renders to PNG with the bundled fonts. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clean, fitText, giveawayBannerSvg, imageSize, isNitro, nitroLength, numberedImageSvg, pollResultsSvg, renderPng, wrap } from '../src/art.ts';
+import { MAX_SIDE, clean, combinedColumns, combinedImageSvg, combinedLayout, fitText, giveawayBannerSvg, imageSize, isNitro, nitroLength, numberedImageSvg, pollResultsSvg, renderPng, wrap } from '../src/art.ts';
 
 const ends = Date.UTC(2026, 11, 27, 18);
 const isPng = (b: Buffer) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
@@ -42,6 +42,34 @@ test('numbered option image keeps the image size (capped at 1600 wide) and shows
   assert.match(svg, />2</);
   assert.match(svg, /Compact &lt;dock&gt;/);
   assert.match(numberedImageSvg({ href: 'x', width: 3200, height: 1600 }, 0, ''), /width="1600" height="800"/);
+});
+
+test('combined poll image: columns follow the image shape', () => {
+  const wide = { width: 1200, height: 620 };
+  const square = { width: 1000, height: 1000 };
+  const tall = { width: 1170, height: 2532 };
+  const of = (img: { width: number; height: number }, n: number) => Array.from({ length: n }, () => img);
+  assert.equal(combinedColumns(of(wide, 2)), 1);
+  assert.equal(combinedColumns(of(wide, 3)), 1);
+  assert.equal(combinedColumns(of(wide, 4)), 2);
+  assert.equal(combinedColumns(of(square, 3)), 2);
+  assert.equal(combinedColumns(of(square, 4)), 2);
+  assert.equal(combinedColumns(of(square, 5)), 3);
+  assert.equal(combinedColumns(of(tall, 2)), 2);
+  assert.equal(combinedColumns(of(tall, 5)), 3);
+});
+
+test('combined poll image: big (1800 wide) but never past the size cap', () => {
+  const three = combinedLayout(Array.from({ length: 3 }, () => ({ width: 1200, height: 620 })));
+  assert.equal(three.outWidth, 1800);
+  assert.ok(three.outHeight <= MAX_SIDE);
+  const tallStack = combinedLayout(Array.from({ length: 10 }, () => ({ width: 1170, height: 2532 })));
+  assert.ok(tallStack.outHeight <= MAX_SIDE && tallStack.outWidth <= MAX_SIDE);
+  assert.ok(tallStack.scale < 1);
+  const { svg, width } = combinedImageSvg([{ href: 'x', width: 1200, height: 620 }, { href: 'x', width: 1200, height: 620 }], ['Floating pill', 'Compact <dock>']);
+  assert.equal(width, 1800);
+  assert.match(svg, /Compact &lt;dock&gt;/);
+  assert.match(svg, />2</);
 });
 
 test('renders the banners, a numbered option image and results to PNG', () => {

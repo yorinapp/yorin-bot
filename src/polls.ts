@@ -26,7 +26,7 @@ import {
   type StringSelectMenuInteraction,
   type TextChannel,
 } from 'discord.js';
-import { dataUri, imageSize, numberedImageSvg, pollResultsSvg, renderPng } from './art.ts';
+import { combinedImageSvg, dataUri, imageSize, numberedImageSvg, pollResultsSvg, renderPng, renderPngUnder } from './art.ts';
 import { download, ensureReadOnlyChannel, isStaffMember, messageUrl } from './channels.ts';
 import { bar, clip, keepAttachments, keycap, parseDuration, parseOptions, percent, tally, toggleVote } from './draw.ts';
 import { records } from './store.ts';
@@ -37,6 +37,8 @@ const MIN = 60_000;
 const MAX = 30 * 86_400_000;
 /** Up to this many options vote with buttons; more use a menu. */
 const BUTTON_LIMIT = 5;
+
+export type PollLayout = 'separate' | 'combined';
 
 export type Poll = {
   id: number;
@@ -55,6 +57,8 @@ export type Poll = {
   status: 'running' | 'ended';
   /** How many images are attached to the message (plain attachments, kept on every edit). */
   images?: number;
+  /** Several option images: posted one by one (default) or as one combined grid. */
+  layout?: PollLayout;
   createdAt: number;
   endedAt?: number;
 };
@@ -80,6 +84,12 @@ const create = new SlashCommandBuilder()
     s.addAttachmentOption((o) => o.setName('image').setDescription('One image for the poll, or the image of option 1'));
     for (let n = 2; n <= 5; n++) s.addAttachmentOption((o) => o.setName(`image${n}`).setDescription(`The image of option ${n} (each image is posted numbered)`));
     return s
+      .addStringOption((o) =>
+        o
+          .setName('layout')
+          .setDescription('Several images: posted one by one (default) or as one big combined image')
+          .addChoices({ name: 'Separate images', value: 'separate' }, { name: 'One combined image', value: 'combined' }),
+      )
       .addStringOption((o) => o.setName('duration').setDescription('How long it runs, e.g. 1d or 12h (default: until /poll end)').setMaxLength(32))
       .addBooleanOption((o) => o.setName('multiple').setDescription('Members may pick several options (default: one)'))
       .addStringOption((o) =>
@@ -275,16 +285,30 @@ export async function onPollComponent(i: ButtonInteraction | StringSelectMenuInt
 const imageNames = ['image', 'image2', 'image3', 'image4', 'image5'];
 const extOf = (a: Attachment) => (/\.(png|jpe?g|gif|webp)$/i.exec(a.name)?.[1]?.toLowerCase() ?? (a.contentType?.split('/')[1] || 'png')).replace('jpeg', 'jpg');
 
-/** One image is posted as it is; several are posted separately, each with its option number and name burned in. */
-async function pollImages(id: number, attachments: Attachment[], options: string[]): Promise<AttachmentBuilder[] | 'bad'> {
+/**
+ * One image is posted as it is. Several are posted separately, each with its option number and name burned in, or
+ * (layout "combined") as one big numbered grid. Either way they are plain attachments, never in the embed.
+ */
+async function pollImages(id: number, attachments: Attachment[], options: string[], layout: PollLayout = 'separate'): Promise<AttachmentBuilder[] | 'bad'> {
   if (!attachments.length) return [];
   if (attachments.some((a) => !a.contentType?.startsWith('image/'))) return 'bad';
   const files = await Promise.all(attachments.map((a) => download(a.url)));
   if (files.some((f) => !f)) return 'bad';
   if (files.length === 1) return [new AttachmentBuilder(Buffer.from(files[0]!.bytes), { name: `poll-${id}.${extOf(attachments[0]!)}` })];
-  return files.map((f, n) => {
+  const imgs = files.map((f, n) => {
     const size = imageSize(f!.bytes);
-    const img = { href: dataUri(f!.bytes, f!.type), width: size.width || attachments[n]!.width || 0, height: size.height || attachments[n]!.height || 0 };
+    return { href: dataUri(f!.bytes, f!.type), width: size.width || attachments[n]!.width || 0, height: size.height || attachments[n]!.height || 0 };
+  });
+  if (layout === 'combined') {
+    try {
+      const { svg, width } = combinedImageSvg(imgs, options);
+      return [new AttachmentBuilder(renderPngUnder(svg, width), { name: `poll-${id}.png` })];
+    } catch (e) {
+      log('poll combined image', (e as Error).message);
+    }
+  }
+  return files.map((f, n) => {
+    const img = imgs[n]!;
     try {
       return new AttachmentBuilder(renderPng(numberedImageSvg(img, n, options[n] ?? '')), { name: `poll-${id}-${n + 1}.png` });
     } catch (e) {
@@ -318,7 +342,8 @@ export async function onPollCommand(i: ChatInputCommandInteraction) {
     if (!channel) return void (await done('No #polls', 'I could not find or create #polls. Check that I can manage channels.', color.red));
     const id = store.nextId();
     const attachments = imageNames.map((n) => i.options.getAttachment(n)).filter((a): a is Attachment => !!a);
-    const images = await pollImages(id, attachments, options).catch((e) => (log('poll image', e.message), 'bad' as const));
+    const layout = (i.options.getString('layout') ?? 'separate') as PollLayout;
+    const images = await pollImages(id, attachments, options, layout).catch((e) => (log('poll image', e.message), 'bad' as const));
     if (images === 'bad') return void (await done('Check the images', 'Attach PNG, JPEG, GIF or WebP images under 10 MB each.', color.amber));
     const p: Poll = {
       id,
@@ -334,6 +359,7 @@ export async function onPollCommand(i: ChatInputCommandInteraction) {
       votes: {},
       status: 'running',
       images: images.length || undefined,
+      layout,
       createdAt: Date.now(),
     };
     const sent = await channel.send({ ...pollMessage(p), files: images });

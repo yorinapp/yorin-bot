@@ -14,9 +14,17 @@ const fontFiles = readdirSync(fontDir)
   .map((f) => fontDir + f);
 
 /** SVG → PNG bytes. */
-export function renderPng(svg: string): Buffer {
-  const resvg = new Resvg(svg, { font: { fontFiles, loadSystemFonts: false, defaultFontFamily: 'Inter' }, fitTo: { mode: 'original' } });
+/** SVG → PNG bytes, optionally scaled to `width` px. */
+export function renderPng(svg: string, width?: number): Buffer {
+  const resvg = new Resvg(svg, { font: { fontFiles, loadSystemFonts: false, defaultFontFamily: 'Inter' }, fitTo: width ? { mode: 'width', value: width } : { mode: 'original' } });
   return resvg.render().asPng();
+}
+
+/** Discord's upload limit is 10 MB: renders smaller (down to half width) until the PNG fits under `maxBytes`. */
+export function renderPngUnder(svg: string, width: number, maxBytes = 9_500_000): Buffer {
+  let png = renderPng(svg, width);
+  for (let w = Math.round(width * 0.8); png.byteLength > maxBytes && w >= width / 2; w = Math.round(w * 0.8)) png = renderPng(svg, w);
+  return png;
 }
 
 // ---------- text helpers ----------
@@ -295,6 +303,65 @@ export function numberedImageSvg(img: PollImage, n: number, label: string): stri
   <text x="${m + r}" y="${m + r + Math.round(fs * 0.36)}" text-anchor="middle" ${font.display} font-size="${fs}" fill="#1A1433">${n + 1}</text>
   ${text ? `<text x="${m + r * 2 + Math.round(12 * u)}" y="${m + r + Math.round(fs * 0.36)}" ${font.bold} font-size="${fs}" fill="#FFF8EA">${esc(text)}</text>` : ''}
 </svg>`;
+}
+
+/** Longest side Discord shows comfortably; combined images stay under it. */
+export const MAX_SIDE = 4000;
+
+/**
+ * Columns for the combined poll image: wide shots (aspect ≥ 1.6) stack in 1 column up to 3 (2 from 4 on),
+ * squarish ones go 2 across (3 from 5 on), tall phone shots sit side by side (2 for 2 or 4, else 3).
+ */
+export function combinedColumns(images: { width: number; height: number }[]): number {
+  const n = images.length;
+  if (n <= 1) return 1;
+  const aspects = images.map((i) => (i.width > 0 && i.height > 0 ? i.width / i.height : 1.5));
+  const aspect = aspects.reduce((a, b) => a + b, 0) / n;
+  if (aspect >= 1.6) return n <= 3 ? 1 : 2;
+  if (aspect >= 0.8) return n <= 4 ? 2 : 3;
+  return n === 2 || n === 4 ? 2 : 3;
+}
+
+/** Grid geometry at `width` px; the whole canvas is scaled down (narrower) when it would be taller than MAX_SIDE. */
+export function combinedLayout(images: { width: number; height: number }[], width = 1800) {
+  const n = images.length;
+  const cols = combinedColumns(images);
+  const rows = Math.ceil(n / cols);
+  const aspects = images.map((i) => (i.width > 0 && i.height > 0 ? i.width / i.height : 1.5));
+  const aspect = Math.min(4, Math.max(0.4, aspects.reduce((a, b) => a + b, 0) / Math.max(1, n)));
+  const pad = 36;
+  const labelH = 96;
+  const cellW = (width - pad * (cols + 1)) / cols;
+  const imageH = Math.round(cellW / aspect);
+  const height = pad + rows * (imageH + labelH + pad);
+  const scale = Math.min(1, MAX_SIDE / height, MAX_SIDE / width);
+  return { cols, rows, pad, labelH, cellW, imageH, width, height, scale, outWidth: Math.floor(width * scale), outHeight: Math.floor(height * scale) };
+}
+
+/** All option images in one big numbered grid on the Yorin night background (render at `outWidth`). */
+export function combinedImageSvg(images: PollImage[], labels: string[]): { svg: string; width: number } {
+  const g = combinedLayout(images);
+  let cells = '';
+  images.forEach((img, n) => {
+    const x = g.pad + (n % g.cols) * (g.cellW + g.pad);
+    const y = g.pad + Math.floor(n / g.cols) * (g.imageH + g.labelH + g.pad);
+    const label = fitLine(clean(labels[n] ?? '') || `Option ${n + 1}`, 40, g.cellW - 120);
+    const by = y + g.imageH + g.labelH / 2;
+    cells += `
+  <clipPath id="c${n}"><rect x="${x}" y="${y}" width="${g.cellW}" height="${g.imageH}" rx="24"/></clipPath>
+  <rect x="${x}" y="${y}" width="${g.cellW}" height="${g.imageH + g.labelH}" rx="24" fill="#1A1B4A"/>
+  <rect x="${x}" y="${y}" width="${g.cellW}" height="${g.imageH}" rx="24" fill="#0B0C26"/>
+  <image href="${esc(img.href)}" x="${x}" y="${y}" width="${g.cellW}" height="${g.imageH}" preserveAspectRatio="xMidYMid meet" clip-path="url(#c${n})"/>
+  <rect x="${x}" y="${y}" width="${g.cellW}" height="${g.imageH + g.labelH}" rx="24" fill="none" stroke="#7C83FF" stroke-opacity="0.4" stroke-width="3"/>
+  <circle cx="${x + 56}" cy="${by}" r="32" fill="#FFC27A"/>
+  <text x="${x + 56}" y="${by + 14}" text-anchor="middle" ${font.display} font-size="38" fill="#1A1433">${n + 1}</text>
+  <text x="${x + 106}" y="${by + 14}" ${font.bold} font-size="40" fill="#FFF8EA">${esc(label)}</text>`;
+  });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${g.width}" height="${g.height}" viewBox="0 0 ${g.width} ${g.height}">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B0C26"/><stop offset="1" stop-color="#1E1F55"/></linearGradient></defs>
+  <rect width="${g.width}" height="${g.height}" fill="url(#bg)"/>${cells}
+</svg>`;
+  return { svg, width: g.outWidth };
 }
 
 /** Final results as a bar chart: the winner (or tied winners) in gold. */
