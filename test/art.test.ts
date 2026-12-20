@@ -1,0 +1,55 @@
+/** Generated images: the SVG is well-formed, escapes user text and renders to PNG with the bundled fonts. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { clean, fitText, giveawayBannerSvg, gridLayout, imageSize, isNitro, nitroLength, pollGridSvg, pollResultsSvg, renderPng, wrap } from '../src/art.ts';
+
+const ends = Date.UTC(2026, 11, 27, 18);
+const isPng = (b: Buffer) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+
+test('Nitro prizes get the Nitro preset and its length', () => {
+  assert.ok(isNitro('Discord Nitro · 1 month'));
+  assert.ok(!isNitro('Nitrogen'));
+  assert.deepEqual(nitroLength('Discord Nitro · 1 month'), { amount: '1', unit: 'MONTH' });
+  assert.deepEqual(nitroLength('Nitro 3 months'), { amount: '3', unit: 'MONTHS' });
+  assert.deepEqual(nitroLength('Nitro Basic'), { amount: '1', unit: 'MONTH' });
+});
+
+test('banner SVG: prize, winners and date, user text escaped, emoji dropped', () => {
+  const svg = giveawayBannerSvg({ prize: 'Hoodie <b>&</b> 🎉 stickers', winners: 3, endsAt: ends, style: 'yorin' });
+  assert.match(svg, /^<svg [^>]*width="1200" height="480"/);
+  assert.match(svg, /3 WINNERS/);
+  assert.match(svg, /ENDS 27 DEC 2026/);
+  assert.match(svg, /&lt;b&gt;&amp;&lt;\/b&gt;/);
+  assert.ok(!svg.includes('<b>'));
+  assert.ok(!svg.includes('🎉'));
+  const nitro = giveawayBannerSvg({ prize: 'Discord Nitro · 1 month', winners: 1, endsAt: ends, style: 'nitro' });
+  assert.match(nitro, />Discord Nitro</);
+  assert.match(nitro, />MONTH</);
+  assert.match(nitro, /1 WINNER</);
+});
+
+test('headlines wrap into at most two lines and never start with a separator', () => {
+  const { lines } = fitText('A very long prize name that keeps going and going and going forever', 610, 2, [92, 60, 44]);
+  assert.ok(lines.length <= 2);
+  assert.ok(lines.at(-1)!.endsWith('…'));
+  for (const line of wrap('Nitro · 1 month', 92, 520)) assert.ok(!line.startsWith('·'));
+  assert.equal(clean('**Nitro** <:yorin:123> 🎁'), 'Nitro');
+});
+
+test('grid layout: wide strips stack, phone shots sit side by side', () => {
+  assert.equal(gridLayout([{ width: 1170, height: 250 }, { width: 1170, height: 250 }, { width: 1170, height: 250 }]).cols, 1);
+  assert.equal(gridLayout([{ width: 1170, height: 2532 }, { width: 1170, height: 2532 }, { width: 1170, height: 2532 }]).cols, 3);
+  assert.equal(gridLayout(Array.from({ length: 4 }, () => ({ width: 1600, height: 1000 }))).cols, 2);
+});
+
+test('renders the banners, a poll grid and results to PNG', () => {
+  const nitro = renderPng(giveawayBannerSvg({ prize: 'Discord Nitro · 1 month', winners: 1, endsAt: ends, style: 'nitro' }));
+  assert.ok(isPng(nitro));
+  assert.deepEqual(imageSize(nitro), { width: 1200, height: 480 });
+  const tile = renderPng('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><rect width="300" height="100" fill="#FFC27A"/></svg>');
+  const href = `data:image/png;base64,${tile.toString('base64')}`;
+  const grid = renderPng(pollGridSvg([{ href, width: 300, height: 100 }, { href, width: 300, height: 100 }], ['One', 'Two']));
+  assert.ok(isPng(grid));
+  const results = renderPng(pollResultsSvg({ id: 1, question: 'Which navbar?', options: ['A', 'B', 'C'], counts: [3, 1, 0], winners: [0], voters: 4 }));
+  assert.ok(isPng(results));
+});

@@ -13,6 +13,8 @@ import { isModCommand, mirrorStaff, modDefinitions, onAppealButton, onAppealModa
 import { onSuggestionVote } from './suggestions.ts';
 import { onJoin, onLeave } from './joins.ts';
 import { checkNightly, onBetaButton, syncBeta } from './nightly.ts';
+import { giveawayDefinitions, onGiveawayAutocomplete, onGiveawayButton, onGiveawayCommand, syncGiveaways } from './giveaways.ts';
+import { onPollAutocomplete, onPollCommand, onPollComponent, pollDefinitions, syncPolls } from './polls.ts';
 import { kv } from './store.ts';
 import { bytes, card, color, linkRow, links, platforms, tidyNotes, useAvatar, type PlatformKey } from './ui.ts';
 
@@ -157,13 +159,16 @@ client.once(Events.ClientReady, async (c) => {
   const guild = await c.guilds.fetch(config.guildId);
   await guild.channels.fetch();
   await guild.roles.fetch();
-  await guild.commands.set([...definitions, ...modDefinitions]);
-  log(`Registered ${definitions.length + modDefinitions.length} commands in ${guild.name}`);
+  const all = [...definitions, ...modDefinitions, ...giveawayDefinitions, ...pollDefinitions];
+  await guild.commands.set(all);
+  log(`Registered ${all.length} commands in ${guild.name}`);
   await syncBeta(guild, c.user.id).catch((e) => log('beta setup', e.message));
   await syncInstallGuide(guild).catch((e) => log('install guide', e.message));
   await syncHelpdeskPanel(guild, c.user.id).catch((e) => log('help desk', e.message));
   await syncIntros(guild).catch((e) => log('intros', e.message));
   await syncAppealsServer(c).catch((e) => log('appeals server', e.message));
+  await syncGiveaways(guild, c).catch((e) => log('giveaways', e.message));
+  await syncPolls(guild, c).catch((e) => log('polls', e.message));
   const tick = async () => {
     await checkReleases(guild).catch((e) => log('releases', e));
     await checkNightly(guild).catch((e) => log('nightly', e));
@@ -195,8 +200,14 @@ client.on(Events.MessageReactionRemove, (r) => void onSuggestionVote(r).catch((e
 
 client.on(Events.InteractionCreate, async (i) => {
   try {
-    if (i.isChatInputCommand()) await (isModCommand(i.commandName) ? onModCommand(i) : onCommand(i));
+    if (i.isChatInputCommand() && i.commandName === 'giveaway') await onGiveawayCommand(i);
+    else if (i.isChatInputCommand() && i.commandName === 'poll') await onPollCommand(i);
+    else if (i.isChatInputCommand()) await (isModCommand(i.commandName) ? onModCommand(i) : onCommand(i));
+    else if (i.isAutocomplete() && i.commandName === 'giveaway') await onGiveawayAutocomplete(i);
+    else if (i.isAutocomplete() && i.commandName === 'poll') await onPollAutocomplete(i);
     else if (i.isAutocomplete()) await onAutocomplete(i);
+    else if (i.isButton() && i.customId.startsWith('gw:')) await onGiveawayButton(i);
+    else if ((i.isButton() || i.isStringSelectMenu()) && i.customId.startsWith('poll:')) await onPollComponent(i);
     else if (i.isButton() && i.customId.startsWith('appeal:')) await onAppealButton(i);
     else if (i.isModalSubmit() && i.customId.startsWith('appeal:')) await onAppealModal(i);
     else if (i.isButton() && i.customId.startsWith('beta:')) await onBetaButton(i);

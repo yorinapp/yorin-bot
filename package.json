@@ -9,9 +9,11 @@
   "scripts": {
     "start": "node src/index.ts",
     "dev": "node --env-file=.env --watch src/index.ts",
-    "check": "node --env-file-if-exists=.env src/check.ts"
+    "check": "node --env-file-if-exists=.env src/check.ts",
+    "test": "node --test test/*.test.ts"
   },
   "dependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "discord.js": "14.28.1"
   }
 }

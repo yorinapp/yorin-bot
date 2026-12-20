@@ -4,8 +4,27 @@ process.env.DATA_DIR ??= './data';
 const { definitions } = await import('./commands.ts');
 const { latest, label, pick } = await import('./releases.ts');
 const { latestNightly, nightlyCard, nightlyMessage, parseNightly } = await import('./nightly.ts');
+const { giveawayDefinitions, giveawayMessage, banner } = await import('./giveaways.ts');
+const { pollDefinitions, pollMessage } = await import('./polls.ts');
 if (!definitions.some((d) => d.name === 'nightly')) throw new Error('/nightly is not registered');
-console.log(`${definitions.length} commands: ${definitions.map((d) => '/' + d.name).join(' ')}`);
+const all = [...definitions, ...giveawayDefinitions, ...pollDefinitions];
+console.log(`${all.length} commands: ${all.map((d) => '/' + d.name).join(' ')}`);
+
+// Giveaways and polls: every card state builds (discord.js validates lengths and components) and the banner renders.
+const g = { id: 1, guildId: '1', channelId: '2', messageId: '3', hostId: '4', prize: 'Discord Nitro · 1 month', winners: 2, endsAt: Date.now() + 86_400_000, style: 'nitro' as const, entrants: ['5', '6'], status: 'running' as const, winnerIds: [], createdAt: Date.now() };
+for (const status of ['running', 'ended', 'cancelled'] as const) {
+  const m = giveawayMessage({ ...g, status, winnerIds: status === 'ended' ? ['5'] : [] });
+  m.embeds.map((e) => e.toJSON()), m.components.map((c) => c.toJSON());
+}
+console.log(`giveaway: cards build, banner ${banner(g).name} renders`);
+const p = { id: 1, guildId: '1', channelId: '2', messageId: '3', hostId: '4', question: 'Which navbar do you like?', multi: false, live: true, votes: { a: [0], b: [1], c: [0] }, status: 'running' as const, createdAt: Date.now() };
+for (const options of [['Floating pill', 'Rounded tabs', 'Classic bar'], Array.from({ length: 10 }, (_, n) => `Option ${n + 1}`)]) {
+  for (const status of ['running', 'ended'] as const) {
+    const m = pollMessage({ ...p, options, status, live: status === 'ended' });
+    m.embeds.map((e) => e.toJSON()), m.components.map((c) => c.toJSON());
+  }
+}
+console.log('poll: cards build (buttons and menu, live, hidden and final)');
 for (const app of ['ios', 'android', 'desktop'] as const) {
   try {
     const r = await latest(app);
