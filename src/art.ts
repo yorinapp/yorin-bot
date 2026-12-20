@@ -305,6 +305,43 @@ export function numberedImageSvg(img: PollImage, n: number, label: string): stri
 </svg>`;
 }
 
+/**
+ * The winner card posted when a poll ends: the winning option's own image, large (at most 1600 wide), under a gold
+ * "WINNER · 2 · Compact dock" badge with its votes and share, on the Yorin night background.
+ */
+export function winnerCardSvg(img: PollImage, n: number, label: string, votes: number, pct: number): { svg: string; width: number } {
+  const W = 1600;
+  const pad = 40;
+  const headH = 128;
+  const iw = W - pad * 2;
+  const aspect = img.width > 0 && img.height > 0 ? img.width / img.height : 1.5;
+  const ih = Math.min(Math.round(iw / aspect), MAX_SIDE - headH - pad * 2);
+  const H = headH + ih + pad;
+  const name = fitLine(clean(label) || `Option ${n + 1}`, 44, W - pad * 2 - 560);
+  const pillW = Math.round(244 + textWidth(`${n + 1} · ${name}`, 44) * 1.05 + 36);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B0C26"/><stop offset="1" stop-color="#1E1F55"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFB45E"/><stop offset="1" stop-color="#FFE2B0"/></linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#FFC27A" stop-opacity="0.3"/><stop offset="1" stop-color="#FFC27A" stop-opacity="0"/></radialGradient>
+    <clipPath id="ic"><rect x="${pad}" y="${headH}" width="${iw}" height="${ih}" rx="28"/></clipPath>
+  </defs>
+  <rect width="${W}" height="${H}" fill="url(#bg)"/>
+  <circle cx="${pad + 120}" cy="${headH / 2}" r="320" fill="url(#glow)"/>
+  ${stars(label, { x: 0, y: 0, w: W, h: headH }, 24)}
+  <rect x="${pad}" y="28" width="${pillW}" height="72" rx="36" fill="url(#gold)"/>
+  ${sparkle(pad + 44, 64, 18, '#1A1433')}
+  <text x="${pad + 76}" y="76" ${font.bold} font-size="28" letter-spacing="5" fill="#1A1433">WINNER</text>
+  <text x="${pad + 244}" y="78" ${font.display} font-size="44" fill="#1A1433">${n + 1} · ${esc(name)}</text>
+  <text x="${W - pad}" y="80" text-anchor="end" ${font.display} font-size="52" fill="#FFC27A">${pct}%</text>
+  <text x="${W - pad - textWidth(`${pct}%`, 52) - 24}" y="78" text-anchor="end" ${font.body} font-size="28" fill="#F3EAD3" opacity="0.8">${votes} vote${votes === 1 ? '' : 's'}</text>
+  <rect x="${pad}" y="${headH}" width="${iw}" height="${ih}" rx="28" fill="#0B0C26"/>
+  <image href="${esc(img.href)}" x="${pad}" y="${headH}" width="${iw}" height="${ih}" preserveAspectRatio="xMidYMid meet" clip-path="url(#ic)"/>
+  <rect x="${pad}" y="${headH}" width="${iw}" height="${ih}" rx="28" fill="none" stroke="#FFC27A" stroke-width="5"/>
+</svg>`;
+  return { svg, width: W };
+}
+
 /** Longest side Discord shows comfortably; combined images stay under it. */
 export const MAX_SIDE = 4000;
 

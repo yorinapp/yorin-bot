@@ -5,7 +5,12 @@ const { definitions } = await import('./commands.ts');
 const { latest, label, pick } = await import('./releases.ts');
 const { latestNightly, nightlyCard, nightlyMessage, parseNightly } = await import('./nightly.ts');
 const { giveawayDefinitions, giveawayMessage, giveawayEdit, banner } = await import('./giveaways.ts');
-const { pollDefinitions, pollMessage, pollEdit } = await import('./polls.ts');
+const { pollDefinitions, pollMessage, pollEdit, winnerCards } = await import('./polls.ts');
+const { tally } = await import('./draw.ts');
+const { mediaDir } = await import('./store.ts');
+const { renderPng } = await import('./art.ts');
+const { writeFileSync, rmSync } = await import('node:fs');
+const { join } = await import('node:path');
 if (!definitions.some((d) => d.name === 'nightly')) throw new Error('/nightly is not registered');
 const all = [...definitions, ...giveawayDefinitions, ...pollDefinitions];
 console.log(`${all.length} commands: ${all.map((d) => '/' + d.name).join(' ')}`);
@@ -33,7 +38,15 @@ const existing = [{ id: 'a1', name: 'poll-1-1.png' }, { id: 'a2', name: 'poll-1-
 const pe = pollEdit({ ...p, options: ['A', 'B'], images: 2 }, existing as never);
 if ('files' in pe || pe.attachments.length !== 2) throw new Error('poll edit must keep its attachments');
 if (JSON.stringify(pe.embeds.map((e) => e.toJSON())).includes('attachment://')) throw new Error('poll embed must not reference attachments');
-console.log('poll: cards build (buttons and menu, live, hidden and final), edits keep the images');
+// Winner cards: one per winning option with its own image (ties too), none for polls without images.
+const tile = renderPng('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="150"><rect width="300" height="150" fill="#7C83FF"/></svg>');
+for (const n of [1, 2]) writeFileSync(join(mediaDir, `check-poll-${n}.png`), tile);
+const wp = { ...p, options: ['A', 'B'], status: 'ended' as const, optionImages: ['check-poll-1.png', 'check-poll-2.png'] };
+if (winnerCards(wp, tally({ a: [1], b: [1], c: [0] }, 2)).length !== 1) throw new Error('one winner card expected');
+if (winnerCards(wp, tally({ a: [1], b: [0] }, 2)).length !== 2) throw new Error('a tie shows both winners');
+if (winnerCards({ ...wp, optionImages: undefined }, tally({ a: [1] }, 2)).length) throw new Error('no images, no winner card');
+for (const n of [1, 2]) rmSync(join(mediaDir, `check-poll-${n}.png`), { force: true });
+console.log('poll: cards build (buttons and menu, live, hidden and final), edits keep the images, winner cards');
 for (const app of ['ios', 'android', 'desktop'] as const) {
   try {
     const r = await latest(app);

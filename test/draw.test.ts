@@ -1,7 +1,7 @@
 /** Pure giveaway and poll logic: durations, fair draws, tallies. Run with `npm test`. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bar, drawWinners, keepAttachments, formatDuration, parseDuration, parseOptions, percent, shuffled, tally, toggleVote } from '../src/draw.ts';
+import { bar, drawWinners, keepAttachments, winnerImages, formatDuration, parseDuration, parseOptions, percent, shuffled, tally, toggleVote } from '../src/draw.ts';
 
 test('parseDuration reads short and long forms', () => {
   assert.equal(parseDuration('30m'), 30 * 60_000);
@@ -91,4 +91,13 @@ test('keepAttachments lists every existing attachment and sends no files', () =>
   const payload = keepAttachments(new Map([['1', { id: '1' }], ['2', { id: '2' }]]).values(), { embeds: [], components: [] });
   assert.deepEqual(payload.attachments, [{ id: '1' }, { id: '2' }]);
   assert.ok(!('files' in payload));
+});
+
+test('winnerImages: the winner with an image, ties up to 4, nothing without images', () => {
+  assert.deepEqual(winnerImages([1], ['a.png', 'b.png', 'c.png']), [1]);
+  assert.deepEqual(winnerImages([0, 2], ['a.png', '', 'c.png']), [0, 2]);
+  assert.deepEqual(winnerImages([0, 1], ['a.png', '']), [0]);
+  assert.deepEqual(winnerImages([0, 1, 2, 3, 4], ['a', 'b', 'c', 'd', 'e']), [0, 1, 2, 3]);
+  assert.deepEqual(winnerImages([1], undefined), []);
+  assert.deepEqual(winnerImages([], ['a.png']), []);
 });

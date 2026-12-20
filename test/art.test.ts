@@ -1,7 +1,7 @@
 /** Generated images: the SVG is well-formed, escapes user text and renders to PNG with the bundled fonts. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_SIDE, clean, combinedColumns, combinedImageSvg, combinedLayout, fitText, giveawayBannerSvg, imageSize, isNitro, nitroLength, numberedImageSvg, pollResultsSvg, renderPng, wrap } from '../src/art.ts';
+import { winnerCardSvg, MAX_SIDE, clean, combinedColumns, combinedImageSvg, combinedLayout, fitText, giveawayBannerSvg, imageSize, isNitro, nitroLength, numberedImageSvg, pollResultsSvg, renderPng, wrap } from '../src/art.ts';
 
 const ends = Date.UTC(2026, 11, 27, 18);
 const isPng = (b: Buffer) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
@@ -70,6 +70,17 @@ test('combined poll image: big (1800 wide) but never past the size cap', () => {
   assert.equal(width, 1800);
   assert.match(svg, /Compact &lt;dock&gt;/);
   assert.match(svg, />2</);
+});
+
+test('winner card: badge with number and name, votes and share, image full width', () => {
+  const { svg, width } = winnerCardSvg({ href: 'x', width: 1200, height: 620 }, 1, 'Compact dock', 13, 52);
+  assert.equal(width, 1600);
+  assert.match(svg, /WINNER/);
+  assert.match(svg, />2 · Compact dock</);
+  assert.match(svg, />52%</);
+  assert.match(svg, />13 votes</);
+  const tall = winnerCardSvg({ href: 'x', width: 1170, height: 9000 }, 0, 'A', 1, 100).svg;
+  assert.ok(Number(/height="(\d+)"/.exec(tall)![1]) <= 4000);
 });
 
 test('renders the banners, a numbered option image and results to PNG', () => {

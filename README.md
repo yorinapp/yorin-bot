@@ -80,7 +80,9 @@ Example: `/poll create question: Which navbar do you like? options: Floating pil
 with the three screenshots as `image`, `image2`, `image3`.
 
 Without `duration` a poll runs until `/poll end id`. When it ends the card shows the final bars with the winner
-(ties share it) and a results chart is posted under it. `list` and `edit id` (question, `ends_in` from now or
+(ties share it), a results chart is posted under it and, when every option had its own image, a **Winner** card
+with the winning option's image (each tied winner's, up to 4) follows. Those per-option originals are kept in
+`/data/media` only until then. `list` and `edit id` (question, `ends_in` from now or
 `off`) work like giveaways.
 
 ### Channels it sets up

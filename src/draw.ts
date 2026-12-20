@@ -132,3 +132,7 @@ export const keycap = (n: number) => ['1️⃣', '2️⃣', '3️⃣', '4️⃣'
  * polls, whose option images are plain attachments: the embed never points at them with attachment://.
  */
 export const keepAttachments = <A, T extends object>(existing: Iterable<A>, payload: T) => ({ ...payload, attachments: [...existing] });
+
+/** The winning options that have their own image, in option order, at most `max` (ties share the win). */
+export const winnerImages = (winners: number[], optionImages: (string | undefined | null)[] | undefined, max = 4) =>
+  winners.filter((n) => !!optionImages?.[n]).slice(0, max);

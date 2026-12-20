@@ -6,6 +6,8 @@
  * and an optional deadline that survives restarts. At the end the card shows the final bars and the winner, and a
  * results chart is posted under it.
  */
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   ActionRowBuilder,
   AttachmentBuilder,
@@ -26,10 +28,10 @@ import {
   type StringSelectMenuInteraction,
   type TextChannel,
 } from 'discord.js';
-import { combinedImageSvg, dataUri, imageSize, numberedImageSvg, pollResultsSvg, renderPng, renderPngUnder } from './art.ts';
+import { combinedImageSvg, dataUri, imageSize, numberedImageSvg, pollResultsSvg, renderPng, renderPngUnder, winnerCardSvg } from './art.ts';
 import { download, ensureReadOnlyChannel, isStaffMember, messageUrl } from './channels.ts';
-import { bar, clip, keepAttachments, keycap, parseDuration, parseOptions, percent, tally, toggleVote } from './draw.ts';
-import { records } from './store.ts';
+import { bar, clip, keepAttachments, keycap, parseDuration, parseOptions, percent, tally, toggleVote, winnerImages } from './draw.ts';
+import { mediaDir, records } from './store.ts';
 import { card, color } from './ui.ts';
 
 export const POLL_CHANNEL = 'polls';
@@ -57,6 +59,8 @@ export type Poll = {
   status: 'running' | 'ended';
   /** How many images are attached to the message (plain attachments, kept on every edit). */
   images?: number;
+  /** Files in DATA_DIR/media with each option's own image (index = option), kept until the winner card is posted. */
+  optionImages?: string[];
   /** Several option images: posted one by one (default) or as one combined grid. */
   layout?: PollLayout;
   createdAt: number;
@@ -239,8 +243,40 @@ export async function endPoll(id: number) {
   if (file) embed.setImage(`attachment://${name}`);
   const payload = { embeds: [embed], files: file ? [file] : [], allowedMentions: { parse: [] as never[], repliedUser: false } };
   const channel = message?.channel ?? ((await client?.channels.fetch(p.channelId).catch(() => null)) as TextChannel | null);
-  await (message ? message.reply(payload) : channel && 'send' in channel ? channel.send(payload) : Promise.resolve()).catch((e) => log('poll results', e.message));
+  const results = await (message ? message.reply(payload) : channel && 'send' in channel ? channel.send(payload) : Promise.resolve()).catch((e) => log('poll results', e.message));
+  // The winner's own image, as its own message under the results (plain attachments, never edited).
+  const cards = winnerCards(p, result);
+  if (cards.length) {
+    const winnerPayload = {
+      content: `🏆 **Winner${cards.length > 1 ? 's' : ''}:** ${winnerImages(result.winners, p.optionImages).map((n) => `${keycap(n)} ${p.options[n]}`).join(' · ')}`,
+      files: cards,
+      allowedMentions: { parse: [] as never[], repliedUser: false },
+    };
+    await (results && 'reply' in results ? results.reply(winnerPayload) : channel && 'send' in channel ? channel.send(winnerPayload) : Promise.resolve()).catch((e) =>
+      log('poll winner image', e.message),
+    );
+  }
+  removeOptionImages(p);
   return p;
+}
+
+/** Winner cards (up to 4 on a tie) for the winning options that have their own image; none for polls without. */
+export function winnerCards(p: Poll, result: ReturnType<typeof tally>): AttachmentBuilder[] {
+  const out: AttachmentBuilder[] = [];
+  for (const n of winnerImages(result.winners, p.optionImages)) {
+    try {
+      const bytes = readFileSync(join(mediaDir, p.optionImages![n]!));
+      const { svg, width } = winnerCardSvg({ href: dataUri(bytes), ...imageSize(bytes) }, n, p.options[n] ?? '', result.counts[n] ?? 0, percent(result.counts[n] ?? 0, result.votes));
+      out.push(new AttachmentBuilder(renderPngUnder(svg, width), { name: `poll-${p.id}-winner-${n + 1}.png` }));
+    } catch (e) {
+      log('poll winner card', (e as Error).message);
+    }
+  }
+  return out;
+}
+
+function removeOptionImages(p: Poll) {
+  for (const name of p.optionImages ?? []) if (name) rmSync(join(mediaDir, name), { force: true });
 }
 
 async function tick() {
@@ -289,11 +325,24 @@ const extOf = (a: Attachment) => (/\.(png|jpe?g|gif|webp)$/i.exec(a.name)?.[1]?.
  * One image is posted as it is. Several are posted separately, each with its option number and name burned in, or
  * (layout "combined") as one big numbered grid. Either way they are plain attachments, never in the embed.
  */
-async function pollImages(id: number, attachments: Attachment[], options: string[], layout: PollLayout = 'separate'): Promise<AttachmentBuilder[] | 'bad'> {
+async function pollImages(id: number, attachments: Attachment[], options: string[], layout: PollLayout = 'separate', saved: string[] = []): Promise<AttachmentBuilder[] | 'bad'> {
   if (!attachments.length) return [];
   if (attachments.some((a) => !a.contentType?.startsWith('image/'))) return 'bad';
   const files = await Promise.all(attachments.map((a) => download(a.url)));
   if (files.some((f) => !f)) return 'bad';
+  // One image per option: keep the originals for the winner card at the end (one image is the poll's, not option 1's).
+  if (files.length > 1) {
+    files.forEach((f, n) => {
+      if (n >= options.length) return;
+      const name = `poll-${id}-${n + 1}.${extOf(attachments[n]!)}`;
+      try {
+        writeFileSync(join(mediaDir, name), f!.bytes);
+        saved[n] = name;
+      } catch (e) {
+        log('poll image save', (e as Error).message);
+      }
+    });
+  }
   if (files.length === 1) return [new AttachmentBuilder(Buffer.from(files[0]!.bytes), { name: `poll-${id}.${extOf(attachments[0]!)}` })];
   const imgs = files.map((f, n) => {
     const size = imageSize(f!.bytes);
@@ -343,7 +392,8 @@ export async function onPollCommand(i: ChatInputCommandInteraction) {
     const id = store.nextId();
     const attachments = imageNames.map((n) => i.options.getAttachment(n)).filter((a): a is Attachment => !!a);
     const layout = (i.options.getString('layout') ?? 'separate') as PollLayout;
-    const images = await pollImages(id, attachments, options, layout).catch((e) => (log('poll image', e.message), 'bad' as const));
+    const saved: string[] = [];
+    const images = await pollImages(id, attachments, options, layout, saved).catch((e) => (log('poll image', e.message), 'bad' as const));
     if (images === 'bad') return void (await done('Check the images', 'Attach PNG, JPEG, GIF or WebP images under 10 MB each.', color.amber));
     const p: Poll = {
       id,
@@ -360,6 +410,7 @@ export async function onPollCommand(i: ChatInputCommandInteraction) {
       status: 'running',
       images: images.length || undefined,
       layout,
+      optionImages: saved.length ? Array.from({ length: options.length }, (_, n) => saved[n] ?? '') : undefined,
       createdAt: Date.now(),
     };
     const sent = await channel.send({ ...pollMessage(p), files: images });
