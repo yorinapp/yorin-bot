@@ -3,6 +3,7 @@
  * Run: DISCORD_TOKEN=… node src/index.ts (Node 24+, no build step).
  */
 import { ActivityType, ChannelType, Client, Events, GatewayIntentBits, MessageFlags, Partials, type ForumChannel, type Guild, type TextChannel } from 'discord.js';
+import { parsePlatformRoles, platformRoleIds } from './platform-roles.ts';
 import { definitions, downloadCard, onAutocomplete, onCommand, onModal } from './commands.ts';
 import { onHelpdeskButton, onHelpdeskModal, syncHelpdeskPanel } from './helpdesk.ts';
 import { onMessage, syncIntros } from './community.ts';
@@ -55,6 +56,8 @@ function releaseMessage(r: Release) {
   return { embeds: [embed], components: [linkRow(buttons)] };
 }
 
+const platformRoles = parsePlatformRoles(process.env.PLATFORM_ROLES);
+
 const byName = <T>(guild: Guild, name: string) => guild.channels.cache.find((c) => c.name === name) as T | undefined;
 
 async function checkReleases(guild: Guild) {
@@ -79,9 +82,18 @@ async function checkReleases(guild: Guild) {
     log(`releases ${app}: announcing ${release.tag}`);
     announced = true;
     const message = releaseMessage(release);
-    // Releases go to #releases only; #announcements is kept for the maintainer's own posts.
+    // Releases go to #releases only (#announcements is kept for the maintainer's own posts), pinging just the
+    // roles of that platform: an iOS release pings iOS, an Android release Android and Android TV.
     const releases = byName<TextChannel>(guild, config.names.releases);
-    await releases?.send({ ...message, allowedMentions: { parse: [] } }).catch((e) => log('post #releases', e.message));
+    const pings = platformRoleIds(app, [...guild.roles.cache.values()], platformRoles);
+    if (pings.length === 0) log(`releases ${app}: no platform role found, posting without a ping`);
+    await releases
+      ?.send({
+        ...(pings.length ? { content: `${pings.map((id) => `<@&${id}>`).join(' ')} **${appInfo[app].title} ${label(release)} is out.**` } : {}),
+        ...message,
+        allowedMentions: { roles: pings },
+      })
+      .catch((e) => log('post #releases', e.message));
   }
   if (announced) await syncInstallGuide(guild).catch((e) => log('install guide', e.message));
 }

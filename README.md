@@ -36,7 +36,11 @@ saved answers, all in Yorin's colours.
 It also:
 
 - **announces every release** of iOS, Android and desktop in **#releases** only, with the notes and download
-  buttons (**#announcements** is left for the maintainer's own posts);
+  buttons, pinging only that platform's roles (iOS: *iOS*/*iPhone*/*iPad*; Android: *Android*, *Android TV*;
+  desktop: *Desktop*/*Windows*/*macOS*/*Mac*/*Linux*; names matched ignoring case, override with
+  `PLATFORM_ROLES="ios=iOS;android=Android,Android TV;desktop=Desktop"`). **#announcements** is left for the
+  maintainer's own posts. The bot needs *Mention @everyone, @here and All Roles* in #releases, or the roles must be
+  mentionable;
 - **runs the Yorin Nightly beta**: uses the existing *Beta Tester* role (`BETA_ROLE_ID`), creates **#beta-releases** if missing (never renames or deletes), pins a card with Join beta / Leave beta buttons, and announces every release of `yorinapp/yorin-nightly` there only (pinging *Beta Tester*, same poll interval, nothing yet is fine). Needs *Manage Roles* and *Manage Channels*, and the bot's role above *Beta Tester*;
 - **greets every new #help post** with a short checklist and the `/solved` hint;
 - posts a pinned **welcome card** in every chat channel and a pinned **Read me** post in each forum (kept up to date);
