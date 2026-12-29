@@ -2,7 +2,7 @@
  * Yorin Bot. Slash commands, release announcements and help-forum care for the Yorin Discord.
  * Run: DISCORD_TOKEN=… node src/index.ts (Node 24+, no build step).
  */
-import { ActivityType, ChannelType, Client, Events, GatewayIntentBits, MessageFlags, Partials, type ForumChannel, type Guild, type NewsChannel, type TextChannel } from 'discord.js';
+import { ActivityType, ChannelType, Client, Events, GatewayIntentBits, MessageFlags, Partials, type ForumChannel, type Guild, type TextChannel } from 'discord.js';
 import { definitions, downloadCard, onAutocomplete, onCommand, onModal } from './commands.ts';
 import { onHelpdeskButton, onHelpdeskModal, syncHelpdeskPanel } from './helpdesk.ts';
 import { onMessage, syncIntros } from './community.ts';
@@ -79,21 +79,9 @@ async function checkReleases(guild: Guild) {
     log(`releases ${app}: announcing ${release.tag}`);
     announced = true;
     const message = releaseMessage(release);
+    // Releases go to #releases only; #announcements is kept for the maintainer's own posts.
     const releases = byName<TextChannel>(guild, config.names.releases);
     await releases?.send({ ...message, allowedMentions: { parse: [] } }).catch((e) => log('post #releases', e.message));
-
-    const news = byName<NewsChannel>(guild, config.names.announcements);
-    const ping = guild.roles.cache.find((r) => r.name === config.names.pingRole);
-    if (news) {
-      const sent = await news
-        .send({
-          content: `${ping ?? ''} **${appInfo[release.app].title} ${label(release)} is out.**`,
-          ...message,
-          allowedMentions: { roles: ping ? [ping.id] : [] },
-        })
-        .catch((e) => log('post #announcements', e.message));
-      if (sent && news.type === ChannelType.GuildAnnouncement) await sent.crosspost().catch(() => {});
-    }
   }
   if (announced) await syncInstallGuide(guild).catch((e) => log('install guide', e.message));
 }
