@@ -3,6 +3,9 @@ import { bullets, links, steps } from './ui.ts';
 
 export type Faq = { key: string; title: string; answer: string };
 
+/** The wotaku wiki's extensions page: repository links for every app Yorin can read (kept outside Yorin on purpose). */
+export const sourcesHub = 'https://wotaku.wiki/ext/';
+
 export const faqs: Faq[] = [
   {
     key: 'free',
@@ -13,12 +16,14 @@ export const faqs: Faq[] = [
     key: 'sources',
     title: 'Where are the sources?',
     answer: [
-      'Yorin ships with **no sources**, like Mihon. Sources come from extension repositories that their communities maintain.',
+      'Yorin ships with **no sources**. They come from community repositories, and Yorin reads almost every kind other apps use.',
       '',
-      'Use **/sources** for the list of repository URLs, then paste one into the app:',
+      `**Find them on the [wotaku wiki](${sourcesHub})**: copy any repository link there and paste it into the app. Yorin works out the format by itself.`,
       '› **iOS:** Browse › Sources › Add a repository',
       '› **Android:** Extensions › ⋮ › Source repositories',
       '› **Desktop:** Sources › Repos',
+      '',
+      'More help: **/sources**.',
       '',
       '> Share repository lists only, never links to manga or anime sites (rule 2).',
     ].join('\n'),
@@ -70,9 +75,6 @@ export const faqs: Faq[] = [
     answer: `Yes: every app lives at **[yorinapp/yorin](${links.github})**. Contributions are welcome; see CONTRIBUTING.md.`,
   },
 ];
-
-/** Community-maintained repository list (kept outside Yorin on purpose). */
-export const sourcesHub = 'https://github.com/harold0011/ext-index#repository-urls';
 
 export const repositories = [
   { name: 'Manga (JS)', format: 'iOS, Android, desktop', url: 'https://raw.githubusercontent.com/harold0011/ext-index/repo/index.json' },

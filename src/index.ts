@@ -12,6 +12,8 @@ import { label, latest, pick, repos, type App, type Release } from './releases.t
 import { watchServices } from './monitor.ts';
 import { isModCommand, mirrorStaff, modDefinitions, onAppealButton, onAppealModal, onMainMemberUpdate, onModCommand, syncAppealsServer } from './moderation.ts';
 import { onSuggestionVote } from './suggestions.ts';
+import { asksAboutSources } from './sources.ts';
+import { sourcesHub } from './content.ts';
 import { onJoin, onLeave } from './joins.ts';
 import { checkNightly, onBetaButton, syncBeta } from './nightly.ts';
 import { giveawayDefinitions, onGiveawayAutocomplete, onGiveawayButton, onGiveawayCommand, syncGiveaways } from './giveaways.ts';
@@ -134,7 +136,20 @@ async function syncInstallGuide(guild: Guild) {
 
 // ---------- help forum ----------
 
-async function greetHelpPost(thread: { id: string; parent: ForumChannel | null; ownerId: string | null; send: Function }) {
+async function greetHelpPost(thread: { id: string; name: string; parent: ForumChannel | null; ownerId: string | null; send: Function }) {
+  if (asksAboutSources(thread.name ?? '')) {
+    const hint = card({
+      title: 'Looking for sources?',
+      url: sourcesHub,
+      color: color.gold,
+      description: [
+        `Every repository on the **[wotaku wiki](${sourcesHub})** works in Yorin: copy its link and paste it into the app (iOS: Browse › Sources › Add a repository; Android: Extensions › ⋮ › Source repositories; desktop: Sources › Repos).`,
+        '',
+        'Type **/sources** for the full guide.',
+      ].join('\n'),
+    });
+    await thread.send({ embeds: [hint], components: [linkRow([{ label: 'Open the wotaku wiki', url: sourcesHub }])] });
+  }
   const embed = card({
     title: 'Thanks for asking!',
     color: color.indigo,

@@ -3,28 +3,33 @@ import type { EmbedBuilder } from 'discord.js';
 import { repositories, sourcesHub } from './content.ts';
 import { card, color, linkRow } from './ui.ts';
 
+/** A help post whose title asks about sources, repositories or extensions. */
+export const asksAboutSources = (title: string) => /\b(sources?|repos?|repositor(y|ies)|extensions?|plugins?|add-?ons?|providers?|modules?)\b/i.test(title);
+
 const code = (url: string) => '```\n' + url + '\n```';
 const repo = (name: (typeof repositories)[number]['name']) => repositories.find((r) => r.name === name)!.url;
 
 export function sourcesMessage() {
   const overview = card({
-    title: 'Sources: what works where',
+    title: 'Sources: find anything on the wotaku wiki',
     url: sourcesHub,
     color: color.gold,
     description: [
-      'Yorin ships with **no sources**. You add community repositories and add-ons, and Yorin loads what you choose.',
+      'Yorin ships with **no sources**. Every repository on the **[wotaku wiki](' + sourcesHub + ')** is one link away: Yorin reads almost every format other apps use, and we add more all the time.',
       '',
-      '**iPhone & iPad**',
-      '› Manga: **Yorin JS extensions** and **Aidoku sources**',
-      '› Video: anime repositories and **Stremio add-ons**',
+      '**How it works**',
+      '1. Open the wiki and pick a repository (any app\'s section).',
+      '2. Copy its link: a GitHub page, an `index.json`, a `manifest.json` or an app link all work.',
+      '3. Paste it into Yorin (below). Yorin works out the format and lists the sources.',
+      '4. Install the sources you want.',
       '',
-      '**Android & Android TV**',
-      '› Manga: **Mihon / Tachiyomi extensions** (APK repos) and **Yorin JS extensions**',
-      '› Video: anime repositories and **Stremio add-ons**',
+      '**What Yorin reads**',
+      '› **Manga:** Mihon / Tachiyomi, Aidoku, Paperback, Mana, Suwatte, Kotatsu',
+      '› **Anime:** Aniyomi, Seanime, Sora, Hayase, CloudStream',
+      '› **Movies & TV:** Stremio add-ons, Nuvio',
+      '› **Novels & books:** LNReader, Shosetsu, IReader, Tsundoku',
       '',
-      '**Mac, Windows & Linux**',
-      '› Manga: **Yorin JS extensions**',
-      '› Video: anime repositories and **Stremio add-ons**',
+      '-# Desktop runs Kotatsu, Shosetsu, IReader and Tsundoku through the built-in Yorin Server. A site behind a captcha may ask you to pass a check once.',
     ].join('\n'),
   });
 
@@ -57,11 +62,11 @@ export function sourcesMessage() {
       '› **Android:** Extensions › ⋮ › **Source repositories** (JS) or **Extension stores** (Mihon APK repos). Anime: the repositories button in anime extensions; Stremio: the **Add-ons** tab.',
       '› **Desktop:** Sources › **Repos**, in manga and in anime. Stremio: the **Add-ons** tab of anime Sources.',
       '',
-      'Lost? Tap **Find repositories** in the app or type **/sources** anywhere.',
+      'Lost? Tap **Find repositories** in the app, open the [wotaku wiki](https://wotaku.wiki/ext/) or type **/sources** anywhere.',
       'Please keep rule 2: repository lists are fine, links to content sites are not.',
     ].join('\n'),
   );
 
   const embeds: EmbedBuilder[] = [overview, manga, video, how];
-  return { embeds, components: [linkRow([{ label: 'Full repository list', url: sourcesHub }])] };
+  return { embeds, components: [linkRow([{ label: 'Open the wotaku wiki', url: sourcesHub }])] };
 }
