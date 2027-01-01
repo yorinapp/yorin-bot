@@ -20,7 +20,7 @@ import { label, latest, pick, totalDownloads, type App, type Release } from './r
 import { kv, tags } from './store.ts';
 import { award } from './community.ts';
 import { checkServices, statusLine } from './monitor.ts';
-import { onCloseCommand } from './helpdesk.ts';
+import { onCloseCommand, openCrashChat } from './helpdesk.ts';
 import { nightlyCard } from './nightly.ts';
 import { sourcesMessage } from './sources.ts';
 import { bullets, bytes, card, color, linkRow, links, platforms, type PlatformKey } from './ui.ts';
@@ -46,6 +46,10 @@ export const definitions = [
     .setName('bug')
     .setDescription('Report a bug (opens a short form)')
     .addStringOption((o) => o.setName('platform').setDescription('Where does it happen?').setRequired(true).addChoices(...platformChoices)),
+  new SlashCommandBuilder()
+    .setName('crash')
+    .setDescription('Report a crash privately (opens a chat with the team)')
+    .addStringOption((o) => o.setName('platform').setDescription('Which app crashed?').setRequired(true).addChoices(...platformChoices)),
   new SlashCommandBuilder()
     .setName('suggest')
     .setDescription('Suggest a feature (opens a short form)')
@@ -315,6 +319,10 @@ export async function onCommand(i: ChatInputCommandInteraction) {
     }
     case 'close':
       return void (await onCloseCommand(i));
+    case 'crash': {
+      const platform = i.options.getString('platform', true) as PlatformKey;
+      return void (await openCrashChat(i, platform, platforms[platform].label));
+    }
     case 'status': {
       await i.deferReply();
       const services = await checkServices();
@@ -342,7 +350,7 @@ export async function onCommand(i: ChatInputCommandInteraction) {
               bullets([
                 '**Contribute:** start with CONTRIBUTING.md, every app builds from a clean clone',
                 '**First steps:** issues labelled **good first issue**',
-                '**Bugs and ideas:** open an issue, or use **/bug** and **/suggest** here',
+                '**Bugs and ideas:** open an issue, or use **/bug**, **/crash** and **/suggest** here',
                 '**Questions about the code:** ask in #dev-chat',
               ]),
             ].join('\n'),

@@ -41,7 +41,7 @@ const intros: Record<string, { title: string; lines: string[] }> = {
       '',
       bullets([
         'New here? **/download** for your device, **/faq** for quick answers.',
-        'Something broken? **/bug** files a tidy report for you.',
+        'Something broken? **/bug** files a tidy report for you; a crash? **/crash** opens a private chat for the log.',
         'Want something added? **/suggest** posts an idea others can vote on.',
         'Chatting earns XP and unlocks roles: see #levels.',
       ]),

@@ -70,6 +70,12 @@ export const faqs: Faq[] = [
     answer: 'Use **/bug**: it opens a short form and files a tidy post in the bug-reports forum for you.',
   },
   {
+    key: 'crash',
+    title: 'The app crashed: where do I send the crash log?',
+    answer:
+      'Use **/crash** and pick your app: it opens a private chat with the team and shows where that app keeps its crash log. Paste or attach the log there with your Yorin version and what you were doing.',
+  },
+  {
     key: 'opensource',
     title: 'Is Yorin open source?',
     answer: `Yes: every app lives at **[yorinapp/yorin](${links.github})**. Contributions are welcome; see CONTRIBUTING.md.`,

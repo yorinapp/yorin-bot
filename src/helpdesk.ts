@@ -100,6 +100,62 @@ async function closeChat(i: ButtonInteraction | ChatInputCommandInteraction) {
 
 export const onCloseCommand = (i: ChatInputCommandInteraction) => closeChat(i);
 
+/** Where each app keeps its crash log, in words a member can follow. */
+const crashSteps: Record<string, string[]> = {
+  ios: [
+    'On the iPhone or iPad: **Settings › Privacy & Security › Analytics & Improvements › Analytics Data**.',
+    'Find the newest entries starting with **Yorin** (or **Tachiyomi**), open one, tap **Share** and send it here.',
+  ],
+  android: [
+    'In Yorin: **Settings › Advanced › Share crash logs**, then send the file here.',
+    'If Yorin closes before you get there, the crash screen has a **Share crash logs** button too.',
+  ],
+  tv: [
+    'In Yorin on the TV: **Settings › Advanced › Share crash logs**.',
+    'No way to share from the TV? Tell us the TV model and what you did right before the crash.',
+  ],
+  desktop: [
+    'Open the logs folder and attach the newest file:',
+    '› Windows: press Win+R and paste `%LOCALAPPDATA%\\app.yorin.desktop\\logs`',
+    '› Mac: Finder › Go › Go to Folder… › `~/Library/Logs/app.yorin.desktop`',
+    '› Linux: `~/.local/share/app.yorin.desktop/logs`',
+  ],
+};
+
+/** /crash: a private chat in #tickets with the member and staff, with the steps to get that app's crash log. */
+export async function openCrashChat(i: ChatInputCommandInteraction, platform: string, label: string) {
+  if (!i.guild) return;
+  const open = kv.get(`crash:${i.user.id}`);
+  if (open) {
+    const thread = await i.guild.channels.fetch(open).catch(() => null);
+    if (thread?.isThread() && !thread.archived) {
+      return void (await i.reply({ content: `You already have an open crash report: ${thread}`, flags: MessageFlags.Ephemeral }));
+    }
+  }
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  const thread = await openPrivateChat(
+    i.guild,
+    i.user.id,
+    `Crash · ${label} · ${i.user.username}`,
+    {
+      title: `Crash report · ${label}`,
+      description: [
+        ...(crashSteps[platform] ?? []),
+        '',
+        'Also tell us your **Yorin version** (Settings › About), your **device**, and **what you were doing** when it crashed (which source, screen or title).',
+        '',
+        'Only you and staff can see this chat.',
+      ].join('\n'),
+      footer: 'Close it with the button or /close once it is sorted.',
+    },
+    'ticket:close',
+  );
+  if (!thread) return void (await i.editReply('Crash reports are not set up on this server yet.'));
+  kv.set(`ticket-owner:${thread.id}`, i.user.id);
+  kv.set(`crash:${i.user.id}`, thread.id);
+  await i.editReply(`Opened a private crash report: ${thread}`);
+}
+
 /** Keeps exactly one panel message in #open-a-ticket (edits it in place on every start). */
 export async function syncHelpdeskPanel(guild: Guild, botId: string) {
   const channel = byName(guild, names.panel);
@@ -115,6 +171,7 @@ export async function syncHelpdeskPanel(guild: Guild, botId: string) {
           '› partnership and press questions',
           '',
           'Bugs and questions everyone can learn from belong in the **help** and **bug-reports** forums.',
+          'App crashed? Type **/crash** to send the crash log privately.',
           '',
           '**Apply for staff** to help moderate, support members or test beta builds.',
         ].join('\n'),
