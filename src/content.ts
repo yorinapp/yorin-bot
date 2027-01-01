@@ -107,11 +107,11 @@ export const install = {
   tv: {
     title: 'Install on Android TV',
     body: steps([
-      'Install **Downloader** (or *Send files to TV*) from the Play Store on your TV.',
-      'Download **Yorin-armeabi-v7a.apk** (most TVs) or **Yorin-arm64.apk** (newer TVs).',
-      'Open it, allow the install, and enjoy the remote-friendly layout.',
+      'Install **Downloader** (by AFTVnews) from your TV\'s app store.',
+      'In Downloader, type the code **2326377** and press **Go**: it downloads the newest Yorin for TV.',
+      'Allow Downloader to install apps when the TV asks, then choose **Install**.',
     ]),
-    extra: '',
+    extra: 'Fire TV: allow it under Settings › My Fire TV › Developer options › Install unknown apps. The code always gets the newest release.',
     needs: 'Android TV 8.0 or newer',
   },
   desktop: {
