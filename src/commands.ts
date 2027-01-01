@@ -23,6 +23,7 @@ import { checkServices, statusLine } from './monitor.ts';
 import { onCloseCommand, openCrashChat } from './helpdesk.ts';
 import { nightlyCard } from './nightly.ts';
 import { sourcesMessage } from './sources.ts';
+import { wikiApps, wikiRepos, wikiReposMessage, type WikiApp } from './wiki.ts';
 import { bullets, bytes, card, color, linkRow, links, platforms, type PlatformKey } from './ui.ts';
 
 const platformChoices = (Object.keys(platforms) as PlatformKey[]).map((k) => ({ name: `${platforms[k].label}`, value: k }));
@@ -60,7 +61,12 @@ export const definitions = [
         .setRequired(true)
         .addChoices({ name: 'Every platform', value: 'all' }, ...platformChoices),
     ),
-  forUser(new SlashCommandBuilder().setName('sources').setDescription('Community repository URLs to paste into the app')),
+  forUser(
+    new SlashCommandBuilder()
+      .setName('sources')
+      .setDescription('Where sources come from; pick an app for its repository links from the wotaku wiki')
+      .addStringOption((o) => o.setName('app').setDescription('Mihon, Aidoku, Seanime, Stremio, …').setAutocomplete(true)),
+  ),
   new SlashCommandBuilder().setName('nightly').setDescription('Try the beta: how to install Yorin Nightly'),
   new SlashCommandBuilder().setName('solved').setDescription('Mark this help post as solved and close it'),
   new SlashCommandBuilder().setName('close').setDescription('Close this ticket or candidate chat'),
@@ -298,8 +304,19 @@ export async function onCommand(i: ChatInputCommandInteraction) {
       await i.deferReply();
       return void (await i.editReply(await nightlyCard()));
     }
-    case 'sources':
-      return void (await i.reply({ ...mention(i), ...sourcesMessage() }));
+    case 'sources': {
+      const app = i.options.getString('app');
+      if (!app) return void (await i.reply({ ...mention(i), ...sourcesMessage() }));
+      if (!(app in wikiApps)) {
+        return void (await i.reply({ content: 'Pick an app from the list (start typing its name).', flags: MessageFlags.Ephemeral }));
+      }
+      await i.deferReply();
+      try {
+        return void (await i.editReply({ ...mention(i), ...wikiReposMessage(app as WikiApp, await wikiRepos(app as WikiApp)) }));
+      } catch {
+        return void (await i.editReply({ ...mention(i), ...sourcesMessage() }));
+      }
+    }
     case 'bug':
       return void (await i.showModal(bugModal(i.options.getString('platform', true))));
     case 'suggest':
@@ -471,6 +488,14 @@ export async function onAutocomplete(i: AutocompleteInteraction) {
         .filter((f) => !focused || f.title.toLowerCase().includes(focused) || f.key.includes(focused))
         .slice(0, 25)
         .map((f) => ({ name: `${f.title}`, value: f.key })),
+    ));
+  }
+  if (i.commandName === 'sources') {
+    return void (await i.respond(
+      (Object.keys(wikiApps) as WikiApp[])
+        .filter((k) => !focused || k.includes(focused) || wikiApps[k].label.toLowerCase().includes(focused) || wikiApps[k].kind.toLowerCase().includes(focused))
+        .slice(0, 25)
+        .map((k) => ({ name: `${wikiApps[k].label} · ${wikiApps[k].kind}`, value: k })),
     ));
   }
   if (i.commandName === 'tag') return void (await i.respond(tags.search(focused).map((t) => ({ name: t.name, value: t.name }))));

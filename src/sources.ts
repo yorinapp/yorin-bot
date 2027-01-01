@@ -38,7 +38,7 @@ export function sourcesMessage() {
       '2. Tap **Add repo and install**, or **Only add the repo** and pick sources yourself.',
       '3. Big repositories open their own page, grouped by your languages.',
       '',
-      'Lost? Tap **Find repositories** in the app, open the [wotaku wiki](https://wotaku.wiki/ext/) or type **/sources** anywhere.',
+      'Want the links right here? Type **/sources app:** and pick an app (Mihon, Aidoku, Seanime, …).',
       'Please keep rule 2: repository lists are fine, links to content sites are not.',
     ].join('\n'),
   );
