@@ -143,7 +143,7 @@ async function greetHelpPost(thread: { id: string; name: string; parent: ForumCh
       url: sourcesHub,
       color: color.gold,
       description: [
-        `Every repository on the **[wotaku wiki](${sourcesHub})** works in Yorin: copy its link and paste it into the app (iOS: Browse › Sources › Add a repository; Android: Extensions › ⋮ › Source repositories; desktop: Sources › Repos).`,
+        `Every repository on the **[wotaku wiki](${sourcesHub})** works in Yorin: copy its link, open **Sources** in the app and paste it into **Search, or paste any link**. Yorin recognises the format and offers to add the repo and install its sources.`,
         '',
         'Type **/sources** for the full guide.',
       ].join('\n'),
