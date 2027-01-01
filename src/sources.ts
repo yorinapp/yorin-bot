@@ -58,9 +58,10 @@ export function sourcesMessage() {
 
   const how = card({ title: 'Where to paste it', color: color.green }).setDescription(
     [
-      '› **iOS:** Browse › Sources › **Source lists** (manga, JS and Aidoku in one place). Anime and Stremio: Browse › **Extensions & Add-ons**.',
-      '› **Android:** Extensions › ⋮ › **Source repositories** (JS) or **Extension stores** (Mihon APK repos). Anime: the repositories button in anime extensions; Stremio: the **Add-ons** tab.',
-      '› **Desktop:** Sources › **Repos**, in manga and in anime. Stremio: the **Add-ons** tab of anime Sources.',
+      'Every app has one **Sources** page (manga, anime and novels together) with a field that says **Search, or paste any link**.',
+      '1. Paste the link there. Yorin recognises the format and opens an **Add** sheet.',
+      '2. Tap **Add repo and install**, or **Only add the repo** and pick sources yourself.',
+      '3. Big repositories open their own page, grouped by your languages.',
       '',
       'Lost? Tap **Find repositories** in the app, open the [wotaku wiki](https://wotaku.wiki/ext/) or type **/sources** anywhere.',
       'Please keep rule 2: repository lists are fine, links to content sites are not.',
