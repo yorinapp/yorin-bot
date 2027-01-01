@@ -1,13 +1,11 @@
 /** What each app can load and where to find it: the pinned post in #sources, and /sources anywhere. */
 import type { EmbedBuilder } from 'discord.js';
-import { repositories, sourcesHub } from './content.ts';
+import { sourcesHub } from './content.ts';
 import { card, color, linkRow } from './ui.ts';
 
 /** A help post whose title asks about sources, repositories or extensions. */
 export const asksAboutSources = (title: string) => /\b(sources?|repos?|repositor(y|ies)|extensions?|plugins?|add-?ons?|providers?|modules?)\b/i.test(title);
 
-const code = (url: string) => '```\n' + url + '\n```';
-const repo = (name: (typeof repositories)[number]['name']) => repositories.find((r) => r.name === name)!.url;
 
 export function sourcesMessage() {
   const overview = card({
@@ -33,29 +31,6 @@ export function sourcesMessage() {
     ].join('\n'),
   });
 
-  const manga = card({ title: 'Manga, manhwa & manhua', color: color.indigo })
-    .setDescription('Copy a URL and paste it into the app. Each list is run by its own community.')
-    .addFields(
-      { name: 'Yorin JS extensions · iOS, Android, desktop', value: code(repo('Manga (JS)')) },
-      { name: 'Aidoku community sources · iOS', value: code(repo('Aidoku community sources')) },
-      {
-        name: 'Mihon / Tachiyomi extensions · Android',
-        value: `${code(repo('Keiyoushi extensions'))}Keiyoushi shown here; any Mihon-compatible repo works.`,
-      },
-    );
-
-  const video = card({ title: 'Anime, movies & TV', color: color.night })
-    .setDescription('Video works the same on every app.')
-    .addFields(
-      { name: 'Yorin anime index · all apps', value: code(repo('Anime (media)')) },
-      {
-        name: 'Stremio add-ons · all apps',
-        value:
-          'Any Stremio add-on works: paste its link (it usually ends in `manifest.json`; `stremio://` links work too). **Cinemeta** and **OpenSubtitles** come built in.',
-      },
-      { name: 'Zangetsu-format repos', value: 'Supported too. Their sources show an **Unverified** badge.' },
-    );
-
   const how = card({ title: 'Where to paste it', color: color.green }).setDescription(
     [
       'Every app has one **Sources** page (manga, anime and novels together) with a field that says **Search, or paste any link**.',
@@ -68,6 +43,6 @@ export function sourcesMessage() {
     ].join('\n'),
   );
 
-  const embeds: EmbedBuilder[] = [overview, manga, video, how];
+  const embeds: EmbedBuilder[] = [overview, how];
   return { embeds, components: [linkRow([{ label: 'Open the wotaku wiki', url: sourcesHub }])] };
 }
